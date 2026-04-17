@@ -1,0 +1,13 @@
+PROJECT_NAME           = "AcousticPathTracing"
+OUTPUT_DIRECTORY       = Saved/Doxygen
+INPUT                  = Plugins/AcousticPathTracing/Source/AcousticPathTracing/Public Source/AcousticPathTracingDemo/Public
+FILE_PATTERNS          = *.h
+RECURSIVE              = YES
+GENERATE_LATEX         = NO
+QUIET                  = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+JAVADOC_AUTOBRIEF      = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = ACOUSTICPATHTRACING_API= ACOUSTICPATHTRACINGDEMO_API= "UCLASS(...)=" "USTRUCT(...)=" "UENUM(...)=" \
+                         "UPROPERTY(...)=" "UFUNCTION(...)=" "GENERATED_BODY()=" "DECLARE_DYNAMIC_MULTICAST_DELEGATE(...)="
