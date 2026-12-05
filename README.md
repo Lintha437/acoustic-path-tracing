@@ -90,7 +90,7 @@ Double-click `AcousticPathTracing.uproject` to open `/Game/Levels/AcousticLevel`
 | `Space` | Jump on land / Swim upward in water |
 | `C` or `Left Ctrl` | Dive downward while submerged |
 | `E` | Cycle obstruction barrier inside Station 2 or press nearby floor button |
-| `V` | Toggle Third-Person / First-Person camera perspective |
+| `X` | Switch between First Person (default) and Third Person UE5 character modes |
 | `H` | Show / hide live acoustic telemetry HUD |
 
 ---
@@ -267,4 +267,7 @@ See [Docs/TestingAndVerification.md](Docs/TestingAndVerification.md) for verifie
 
 ## License
 
+## License
+
 This project is licensed under **The MIT License** — see [LICENSE](LICENSE) (`Copyright (c) 2026 Fadewstz (lintha437@gmail.com)`).
+Bundled Unreal Engine 5 template character, animation, and input assets under `Content/Characters/`, `Content/FirstPerson/`, `Content/ThirdPerson/`, and `Content/Input/` are included for standalone test-project playability and remain subject to the Unreal Engine EULA.
