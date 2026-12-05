@@ -82,9 +82,43 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
     }
 
     const AAcousticDemoGameMode* DefaultGM = GetDefault<AAcousticDemoGameMode>();
-    TestTrue(TEXT("DefaultGameMode uses AAcousticDemoCharacter"), DefaultGM->DefaultPawnClass == AAcousticDemoCharacter::StaticClass());
+    TestNotNull(TEXT("DefaultGameMode FirstPersonPawnClass resolved"), DefaultGM->FirstPersonPawnClass.Get());
+    TestNotNull(TEXT("DefaultGameMode ThirdPersonPawnClass resolved"), DefaultGM->ThirdPersonPawnClass.Get());
+    TestTrue(TEXT("DefaultGameMode defaults to FirstPersonPawnClass"), DefaultGM->DefaultPawnClass == DefaultGM->FirstPersonPawnClass);
     TestTrue(TEXT("DefaultGameMode uses AAcousticDemoPlayerController"), DefaultGM->PlayerControllerClass == AAcousticDemoPlayerController::StaticClass());
     TestTrue(TEXT("DefaultGameMode uses AAcousticDemoHUD"), DefaultGM->HUDClass == AAcousticDemoHUD::StaticClass());
+
+    if (TSubclassOf<APawn> FPClass = DefaultGM->GetCharacterClassForPerspective(true))
+    {
+        AAcousticDemoPlayerController* PC = TestWorld->SpawnActor<AAcousticDemoPlayerController>(FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+        APawn* InitialPawn = TestWorld->SpawnActor<APawn>(FPClass, FVector(0.0, 0.0, 120.0), FRotator::ZeroRotator, SpawnParams);
+        TestNotNull(TEXT("Spawned AAcousticDemoPlayerController for perspective switch test"), PC);
+        TestNotNull(TEXT("Spawned initial First Person pawn"), InitialPawn);
+
+        if (PC && InitialPawn)
+        {
+            PC->Possess(InitialPawn);
+            PC->SetControlRotation(FRotator(-10.0, 45.0, 0.0));
+            TestTrue(TEXT("Controller starts in First Person mode"), PC->IsFirstPersonMode());
+
+            PC->ToggleCharacterPerspective();
+            TestFalse(TEXT("First toggle switches to Third Person mode"), PC->IsFirstPersonMode());
+            const APawn* ThirdPersonPawn = PC->GetPawn();
+            TestNotNull(TEXT("Controller possesses Third Person pawn"), ThirdPersonPawn);
+            if (ThirdPersonPawn && DefaultGM->ThirdPersonPawnClass)
+            {
+                TestTrue(TEXT("Possessed pawn matches ThirdPersonPawnClass"), ThirdPersonPawn->IsA(DefaultGM->ThirdPersonPawnClass));
+                TestTrue(TEXT("Control rotation pitch preserved on 1P->3P switch"), FMath::IsNearlyEqual(PC->GetControlRotation().Pitch, -10.0, 0.5));
+            }
+
+            PC->ToggleCharacterPerspective();
+            TestTrue(TEXT("Second toggle restores First Person mode"), PC->IsFirstPersonMode());
+            if (PC->GetPawn() && DefaultGM->FirstPersonPawnClass)
+            {
+                TestTrue(TEXT("Possessed pawn matches FirstPersonPawnClass"), PC->GetPawn()->IsA(DefaultGM->FirstPersonPawnClass));
+            }
+        }
+    }
 
     TestWorld->DestroyWorld(false);
     return true;

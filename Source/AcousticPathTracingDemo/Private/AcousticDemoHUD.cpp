@@ -2,6 +2,7 @@
 
 #include "AcousticAudioSubsystem.h"
 #include "AcousticAudioTypes.h"
+#include "AcousticDemoPlayerController.h"
 #include "AcousticObstructionController.h"
 #include "AcousticSurfaceBeacon.h"
 #include "Engine/Canvas.h"
@@ -30,8 +31,8 @@ void AAcousticDemoHUD::DrawHUD()
 
     const float X = 20.0f;
     const float Y = 20.0f;
-    const float W = 470.0f;
-    const float H = 228.0f;
+    const float W = 490.0f;
+    const float H = 248.0f;
     DrawRect(FLinearColor(0.03f, 0.05f, 0.08f, 0.72f), X, Y, W, H);
 
     UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
@@ -43,7 +44,16 @@ void AAcousticDemoHUD::DrawHUD()
     const float LineStep = 20.0f;
 
     DrawText(TEXT("ACOUSTIC PATH TRACING - LIVE TELEMETRY"), TitleColor, X + 14.0f, LineY, Font, 1.05f);
-    LineY += LineStep + 4.0f;
+    LineY += LineStep + 2.0f;
+
+    const AAcousticDemoPlayerController* DemoPC = Cast<AAcousticDemoPlayerController>(GetOwningPlayerController());
+    const bool bFirstPerson = DemoPC ? DemoPC->IsFirstPersonMode() : true;
+    DrawText(
+        bFirstPerson
+            ? TEXT("Perspective: First Person (Default)  |  Press X to switch")
+            : TEXT("Perspective: Third Person  |  Press X to switch"),
+        AccentColor, X + 14.0f, LineY, Font);
+    LineY += LineStep + 2.0f;
 
     DrawText(
         FString::Printf(
@@ -122,5 +132,5 @@ void AAcousticDemoHUD::DrawHUD()
 
     DrawText(TEXT("Controls: WASD Move | Mouse Look | Shift Sprint | Space Jump/SwimUp | C Dive"), TitleColor, X + 14.0f, LineY, Font);
     LineY += LineStep;
-    DrawText(TEXT("          E Interact/Cycle Obstruction | V Toggle 1P/3P | H Toggle HUD"), TitleColor, X + 14.0f, LineY, Font);
+    DrawText(TEXT("          E Interact/Cycle Obstruction | X Switch 1P/3P | H Toggle HUD"), TitleColor, X + 14.0f, LineY, Font);
 }
