@@ -161,6 +161,17 @@ bool FAcousticPathTracingTest::RunTest(const FString& Parameters)
                 SharedAttenuation->Attenuation.bSpatialize != 0);
         }
 
+        USoundAttenuation* ReflAttenuation = AcousticSubsystem->GetReflectionAttenuation();
+        TestNotNull(TEXT("Subsystem provides dedicated ReflectionAttenuation"), ReflAttenuation);
+        if (ReflAttenuation)
+        {
+            TestTrue(TEXT("Reflection attenuation keeps HRTF and reverb send while disabling double 1/r attenuation"),
+                ReflAttenuation->Attenuation.bAttenuate == 0 &&
+                ReflAttenuation->Attenuation.bAttenuateWithLPF == 0 &&
+                ReflAttenuation->Attenuation.bSpatialize != 0 &&
+                ReflAttenuation->Attenuation.bEnableReverbSend != 0);
+        }
+
         TestEqual(TEXT("Default receiver/global volume multiplier is 1.0"),
             UAcousticAudioSubsystem::GetGlobalVolumeMultiplier(), 1.0f);
         TestEqual(TEXT("Default emitter-side volume multiplier is 4.0"),

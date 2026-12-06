@@ -196,6 +196,10 @@ public:
     UFUNCTION(BlueprintPure, Category = "Acoustic Audio")
     USoundAttenuation* GetAcousticAttenuation() const;
 
+    /** @return Dedicated non-distance-attenuated HRTF USoundAttenuation used by physical reflection taps. */
+    UFUNCTION(BlueprintPure, Category = "Acoustic Audio")
+    USoundAttenuation* GetReflectionAttenuation() const { return ReflectionAttenuation.Get(); }
+
     /** @return Optional configured reverb submix asset when assigned in project settings. */
     UFUNCTION(BlueprintPure, Category = "Acoustic Audio")
     USoundSubmixBase* GetReverbSubmix() const { return ReverbSubmixAsset; }
@@ -265,13 +269,19 @@ private:
     TObjectPtr<USoundAttenuation> FallbackAttenuation;
 
     UPROPERTY(Transient)
+    TObjectPtr<USoundAttenuation> ReflectionAttenuation;
+
+    UPROPERTY(Transient)
     TObjectPtr<USoundSubmixBase> ReverbSubmixAsset;
 
     UPROPERTY(Transient)
     TObjectPtr<USubmixEffectReverbPreset> ReverbPresetAsset;
 
     UPROPERTY(Transient)
-    TObjectPtr<UReverbEffect> DynamicReverbEffect;
+    TObjectPtr<UReverbEffect> DynamicReverbEffectA;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UReverbEffect> DynamicReverbEffectB;
 
     TArray<FVector> ProbeDirections;
     TArray<FRaySample> ProbeSamples;
@@ -279,12 +289,15 @@ private:
 
     FAcousticEnvironmentState TargetEnvironment;
     FAcousticEnvironmentState CurrentEnvironment;
+    FAcousticEnvironmentState LastAppliedReverbEnvironment;
     TArray<FTrackedAudioEntry> TrackedAudio;
     TMap<FObjectKey, FTrackedComponentVolume> KnownComponentVolumes;
     mutable TWeakObjectPtr<APlayerController> ActiveListenerPC;
     double LastDiscoveryTime = -10.0;
+    int32 ActiveReverbSlot = 0;
     bool bAssetsInitialized = false;
     bool bReverbActivated = false;
+    bool bHasAppliedReverbState = false;
     bool bHasSavedReverbSettings = false;
     TArray<uint8> SavedReverbSettingsSnapshot;
 };
