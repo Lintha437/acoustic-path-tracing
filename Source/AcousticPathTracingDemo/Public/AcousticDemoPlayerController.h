@@ -13,7 +13,7 @@ class USoundBase;
  *
  * Installs UE Enhanced Input mapping contexts (IMC_Default and IMC_MouseLook), attaches water
  * swimming and spatial footstep bridges to possessed UE First/Third Person characters, and routes
- * runtime X-key First/Third Person switching, E-key obstruction interaction, and H-key HUD toggles.
+ * runtime V-key First/Third Person switching, E-key obstruction interaction, and H-key HUD toggles.
  */
 UCLASS()
 class ACOUSTICPATHTRACINGDEMO_API AAcousticDemoPlayerController : public APlayerController
@@ -77,7 +77,7 @@ protected:
     /** Re-installs mapping contexts, attaches the audio/water bridge, and syncs camera limits. */
     virtual void OnPossess(APawn* InPawn) override;
 
-    /** Binds X (1P/3P switch), E (interact), H (HUD), and Shift (sprint) actions. */
+    /** Binds V (1P/3P switch), E (interact), H (HUD), and Shift (sprint) actions. */
     virtual void SetupInputComponent() override;
 
 private:

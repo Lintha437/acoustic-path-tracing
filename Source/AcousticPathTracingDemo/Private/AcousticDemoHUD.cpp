@@ -50,8 +50,8 @@ void AAcousticDemoHUD::DrawHUD()
     const bool bFirstPerson = DemoPC ? DemoPC->IsFirstPersonMode() : true;
     DrawText(
         bFirstPerson
-            ? TEXT("Perspective: First Person (Default)  |  Press X to switch")
-            : TEXT("Perspective: Third Person  |  Press X to switch"),
+            ? TEXT("Perspective: First Person (Default)  |  Press V to switch")
+            : TEXT("Perspective: Third Person  |  Press V to switch"),
         AccentColor, X + 14.0f, LineY, Font);
     LineY += LineStep + 2.0f;
 
@@ -130,7 +130,7 @@ void AAcousticDemoHUD::DrawHUD()
         }
     }
 
-    DrawText(TEXT("Controls: WASD Move | Mouse Look | Shift Sprint | Space Jump/SwimUp | C Dive"), TitleColor, X + 14.0f, LineY, Font);
+    DrawText(TEXT("Controls: WASD Move | Mouse Look | Shift Sprint | Space Jump/SwimUp | C/Ctrl Dive"), TitleColor, X + 14.0f, LineY, Font);
     LineY += LineStep;
-    DrawText(TEXT("          E Interact/Cycle Obstruction | X Switch 1P/3P | H Toggle HUD"), TitleColor, X + 14.0f, LineY, Font);
+    DrawText(TEXT("          E Interact/Cycle Obstruction | V Toggle 1P/3P | H Toggle HUD"), TitleColor, X + 14.0f, LineY, Font);
 }

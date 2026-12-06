@@ -47,7 +47,7 @@ void AAcousticDemoPlayerController::SetupInputComponent()
 
     if (InputComponent)
     {
-        InputComponent->BindKey(EKeys::X, IE_Pressed, this, &AAcousticDemoPlayerController::HandleTogglePerspective);
+        InputComponent->BindKey(EKeys::V, IE_Pressed, this, &AAcousticDemoPlayerController::HandleTogglePerspective);
         InputComponent->BindKey(EKeys::E, IE_Pressed, this, &AAcousticDemoPlayerController::HandleInteract);
         InputComponent->BindKey(EKeys::H, IE_Pressed, this, &AAcousticDemoPlayerController::HandleToggleHUD);
         InputComponent->BindKey(EKeys::LeftShift, IE_Pressed, this, &AAcousticDemoPlayerController::HandleSprintStarted);

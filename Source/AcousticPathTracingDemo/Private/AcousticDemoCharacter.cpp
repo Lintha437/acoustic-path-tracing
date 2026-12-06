@@ -249,7 +249,7 @@ void AAcousticDemoCharacter::UpdateCadenceFootsteps(float DeltaSeconds)
     if (StepDistanceAccumCm >= FootstepStrideCm)
     {
         StepDistanceAccumCm = FMath::Fmod(StepDistanceAccumCm, FootstepStrideCm);
-        const float Gain = bSprinting ? 1.15f : 0.90f;
+        const float Gain = bSprinting ? 0.575f : 0.45f;
         UAcousticAudioLibrary::PlaySpatialFoleyEvent(this, FootstepSound, NextFootSide, Gain, 1.0f, false);
         NextFootSide = (NextFootSide == 0) ? 1 : 0;
     }
