@@ -40,7 +40,7 @@ acoustic-path-tracing/
 ### 2. `AcousticPathTracingDemo` Host Module (`Source/AcousticPathTracingDemo/`)
 
 - Provides a self-contained playable environment for `AcousticLevel.umap` built on Unreal Engine 5.9's built-in First Person and Third Person character templates:
-  - `AAcousticDemoGameMode` / `AAcousticDemoPlayerController`: Defaults to Unreal Engine's First Person character (`BP_FirstPersonCharacter`), registers UE 5.9 `IMC_Default` and `IMC_MouseLook` Enhanced Input mapping contexts, and binds **`X`** to switch seamlessly at runtime between First Person and Third Person (`BP_ThirdPersonCharacter`) while preserving world transform, view orientation, and swimming state (`E` interact, `H` HUD toggle, `Shift` sprint).
+  - `AAcousticDemoGameMode` / `AAcousticDemoPlayerController`: Defaults to Unreal Engine's First Person character (`BP_FirstPersonCharacter`), registers UE 5.9 `IMC_Default` and `IMC_MouseLook` Enhanced Input mapping contexts, and binds **`V`** to switch seamlessly at runtime between First Person and Third Person (`BP_ThirdPersonCharacter`) while preserving world transform, view orientation, and swimming state (`E` interact, `H` HUD toggle, `Shift` sprint).
   - `AAcousticDemoPlayerCameraManager`: Applies first-person pitch bounds (`[-70, 80]` deg) in 1P mode and full orbit pitch bounds (`[-89, 89]` deg) in 3P mode.
   - `UAcousticDemoCharacterAudioBridgeComponent`: Dynamically attaches to possessed First/Third Person template characters to evaluate `WaterBody` swimming/diving (`Space` / `C`) and cadence-driven spatial footsteps via `UAcousticAudioLibrary::PlaySpatialFoleyEvent`.
   - `AAcousticDemoCharacter`: Optional native `ACharacter` fallback class if blueprint template pawns are overridden or absent.

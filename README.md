@@ -90,7 +90,7 @@ Double-click `AcousticPathTracing.uproject` to open `/Game/Levels/AcousticLevel`
 | `Space` | Jump on land / Swim upward in water |
 | `C` or `Left Ctrl` | Dive downward while submerged |
 | `E` | Cycle obstruction barrier inside Station 2 or press nearby floor button |
-| `X` | Switch between First Person (default) and Third Person UE5 character modes |
+| `V` | Toggle Third-Person / First-Person camera perspective (First Person default) |
 | `H` | Show / hide live acoustic telemetry HUD |
 
 ---

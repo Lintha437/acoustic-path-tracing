@@ -20,7 +20,7 @@ This document records the verification procedures and observed results for **Aco
 
 When opening `AcousticPathTracing.uproject` in Unreal Editor and pressing **Play**:
 
-1. **Spawn Promenade (`Y = 0`)**: Confirm play starts in **First Person** mode (`BP_FirstPersonCharacter`), HUD telemetry (`H` toggles) shows low outdoor `EnclosureRatio` (`~0.2–0.3`) and `Submerged: NO`, and pressing **`X`** switches cleanly to **Third Person** (`BP_ThirdPersonCharacter`) and back while preserving position and view direction. Walk over `Button_Color_1/2/3` to verify Dark, Light, and Colorful theme switching.
+1. **Spawn Promenade (`Y = 0`)**: Confirm play starts in **First Person** mode (`BP_FirstPersonCharacter`), HUD telemetry (`H` toggles) shows low outdoor `EnclosureRatio` (`~0.2–0.3`) and `Submerged: NO`, and pressing **`V`** switches cleanly to **Third Person** (`BP_ThirdPersonCharacter`) and back while preserving position and view direction. Walk over `Button_Color_1/2/3` to verify Dark, Light, and Colorful theme switching.
 2. **Station 1 (`Y = -34000`)**: Step onto `Sender_Spawn_To_Orbit` to hear `OrbitAudioEmitter` clock pulses rotating 360 degrees around the pawn head; step onto `Button_ToggleOrbit` to toggle playback.
 3. **Station 2 (`Y = -16000`)**: Step onto `Sender_Spawn_To_Obstruction`, walk inside the chamber, and press **`E`** (or step on `Button_ObsModeSwitch`) to compare `Unobstructed` -> `PartialObstacle` (open-air Maekawa diffraction) -> `FullObstacle` (Mass Law wall occlusion).
 4. **Station 3 (`Y = +16000`)**: Step onto `Sender_Spawn_To_WaterPool`, climb `Pool_Exterior_Ramp`, enter `Outdoors_WaterBodyLake`, dive with **`C`** (`Submerged: YES`, `GainHF = 0.08`, `190 Hz` LPF, `4.0x` underwater scale), and hold **`Space`** to float upward.
