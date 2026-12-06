@@ -10,10 +10,17 @@
 #include "WaterBodyLakeActor.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/BrushComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PhysicsVolume.h"
 #include "GameFramework/WorldSettings.h"
 #include "Misc/AutomationTest.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/BoxElem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -42,6 +49,12 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
     if (!TestWorld)
     {
         return false;
+    }
+    TestWorld->InitializeActorsForPlay(FURL());
+    TestWorld->BeginPlay();
+    if (AWorldSettings* WorldSettings = TestWorld->GetWorldSettings())
+    {
+        WorldSettings->NotifyBeginPlay();
     }
 
     FActorSpawnParameters SpawnParams;
@@ -116,6 +129,28 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
             if (PC->GetPawn() && DefaultGM->FirstPersonPawnClass)
             {
                 TestTrue(TEXT("Possessed pawn matches FirstPersonPawnClass"), PC->GetPawn()->IsA(DefaultGM->FirstPersonPawnClass));
+            }
+
+            // Verify native UE5 Water PhysicsVolume + PhysSwimming buoyancy integration.
+            if (APhysicsVolume* WaterVol = AAcousticDemoGameMode::SpawnNativeWaterPhysicsVolume(
+                    *TestWorld, FVector(1750.0, 16000.0, 145.0), FVector(500.0, 390.0, 145.0), 0.45f))
+            {
+                if (ACharacter* ActiveChar = Cast<ACharacter>(PC->GetPawn()))
+                {
+                    ActiveChar->SetActorLocation(FVector(1750.0, 16000.0, 150.0));
+                    if (UCharacterMovementComponent* MoveComp = ActiveChar->GetCharacterMovement())
+                    {
+                        MoveComp->UpdatedComponent->UpdateOverlaps();
+                        MoveComp->UpdatedComponent->UpdatePhysicsVolume(true);
+
+                        TestTrue(TEXT("Character detects native UE5 WaterVolume"),
+                            MoveComp->GetPhysicsVolume() && MoveComp->GetPhysicsVolume()->bWaterVolume);
+                        TestTrue(TEXT("WaterVolume transitions character into MOVE_Swimming"), MoveComp->IsSwimming());
+                        TestTrue(TEXT("Character buoyancy exceeds 1.0 for realistic waterline float"), MoveComp->Buoyancy > 1.0f);
+                        TestTrue(TEXT("ImmersionDepth reports full submersion deep in water volume"),
+                            MoveComp->ImmersionDepth() > 0.9f);
+                    }
+                }
             }
         }
     }

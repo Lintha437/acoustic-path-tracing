@@ -105,6 +105,13 @@ void AAcousticDemoPlayerController::EnsurePawnBridgeAttached(APawn* InPawn)
         return;
     }
 
+    if (UCharacterMovementComponent* MoveComp = TargetCharacter->GetCharacterMovement())
+    {
+        MoveComp->GetNavAgentPropertiesRef().bCanSwim = true;
+        MoveComp->Buoyancy = 1.06f;
+        MoveComp->BrakingDecelerationSwimming = 350.0f;
+    }
+
     UAcousticDemoCharacterAudioBridgeComponent* Bridge =
         TargetCharacter->FindComponentByClass<UAcousticDemoCharacterAudioBridgeComponent>();
     if (!Bridge)

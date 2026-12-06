@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PhysicsVolume.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputAction.h"
 #include "Sound/SoundBase.h"
@@ -110,6 +111,13 @@ void AAcousticDemoCharacter::ResolveDefaultAssets()
 void AAcousticDemoCharacter::BeginPlay()
 {
     Super::BeginPlay();
+
+    if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+    {
+        MoveComp->GetNavAgentPropertiesRef().bCanSwim = true;
+        MoveComp->Buoyancy = 1.06f;
+        MoveComp->BrakingDecelerationSwimming = 350.0f;
+    }
     ResolveDefaultAssets();
     ApplyCameraPerspective();
 }
@@ -166,56 +174,30 @@ void AAcousticDemoCharacter::Tick(float DeltaSeconds)
 
 void AAcousticDemoCharacter::UpdateWaterSwimming(float DeltaSeconds)
 {
-    const UWorld* World = GetWorld();
     UCharacterMovementComponent* MoveComp = GetCharacterMovement();
-    if (!World || !MoveComp)
+    if (!MoveComp)
     {
         return;
     }
 
-    float WaterSurfaceZ = 0.0f;
-    float ImmersionDepthCm = 0.0f;
-    const FVector ProbePoint = GetActorLocation();
-    const bool bSubmergedCenter = UAcousticAudioSubsystem::EvaluateWaterSubmersionAtPoint(
-        *World, ProbePoint, WaterSurfaceZ, ImmersionDepthCm);
-
-    if (bSubmergedCenter && ImmersionDepthCm > 45.0f)
+    if (MoveComp->UpdatedComponent)
     {
-        bInWater = true;
-        if (MoveComp->MovementMode != MOVE_Swimming)
-        {
-            MoveComp->SetMovementMode(MOVE_Swimming);
-        }
-
-        FVector Velocity = MoveComp->Velocity;
-        if (bHoldingJumpOrSwimUp)
-        {
-            Velocity.Z = FMath::FInterpTo(Velocity.Z, 220.0f, DeltaSeconds, 6.0f);
-        }
-        else if (bHoldingDive)
-        {
-            Velocity.Z = FMath::FInterpTo(Velocity.Z, -200.0f, DeltaSeconds, 6.0f);
-        }
-        else
-        {
-            // Gentle passive sink so players naturally experience both surface float and head submersion.
-            Velocity.Z = FMath::FInterpTo(Velocity.Z, -32.0f, DeltaSeconds, 3.0f);
-        }
-
-        const float MaxAllowedZ = WaterSurfaceZ + 32.0f;
-        if (GetActorLocation().Z > MaxAllowedZ && Velocity.Z > 0.0f)
-        {
-            Velocity.Z = 0.0f;
-        }
-        MoveComp->Velocity = Velocity;
+        MoveComp->UpdatedComponent->UpdatePhysicsVolume(true);
     }
-    else if (bInWater)
+
+    bInWater = MoveComp->IsSwimming() || (MoveComp->GetPhysicsVolume() && MoveComp->GetPhysicsVolume()->bWaterVolume);
+    if (!MoveComp->IsSwimming())
     {
-        bInWater = false;
-        if (MoveComp->MovementMode == MOVE_Swimming)
-        {
-            MoveComp->SetMovementMode(MOVE_Walking);
-        }
+        return;
+    }
+
+    if (bHoldingJumpOrSwimUp)
+    {
+        AddMovementInput(FVector::UpVector, 1.0f);
+    }
+    else if (bHoldingDive)
+    {
+        AddMovementInput(FVector::DownVector, 1.0f);
     }
 }
 

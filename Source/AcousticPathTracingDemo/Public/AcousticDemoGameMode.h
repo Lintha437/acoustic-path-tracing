@@ -4,6 +4,8 @@
 #include "GameFramework/GameModeBase.h"
 #include "AcousticDemoGameMode.generated.h"
 
+class APhysicsVolume;
+
 /**
  * Default game mode for the standalone AcousticPathTracing demonstration level.
  *
@@ -35,4 +37,23 @@ public:
      */
     UFUNCTION(BlueprintPure, Category = "Classes")
     TSubclassOf<APawn> GetCharacterClassForPerspective(bool bFirstPerson) const;
+
+    /**
+     * Spawns and configures a native UE5 APhysicsVolume (bWaterVolume = true) matching the given basin
+     * bounds and surface Z so UCharacterMovementComponent::PhysSwimming runs natively.
+     *
+     * @param World         Target world to receive the volume.
+     * @param Center        World-space center of the water volume box.
+     * @param HalfExtent    Box half-extents in centimeters.
+     * @param FluidFriction Water drag coefficient applied by PhysSwimming.
+     * @return Spawned water PhysicsVolume actor, or nullptr on failure.
+     */
+    static APhysicsVolume* SpawnNativeWaterPhysicsVolume(
+        UWorld& World,
+        const FVector& Center,
+        const FVector& HalfExtent,
+        float FluidFriction = 0.45f);
+
+    /** Ensures UE5 water PhysicsVolumes match any AWaterBody basins before actors begin play. */
+    virtual void StartPlay() override;
 };

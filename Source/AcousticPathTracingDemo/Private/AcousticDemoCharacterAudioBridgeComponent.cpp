@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PhysicsVolume.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Sound/SoundBase.h"
@@ -41,7 +42,11 @@ void UAcousticDemoCharacterAudioBridgeComponent::CaptureBaselineSpeeds()
         {
             DefaultMaxWalkSpeed = MoveComp->MaxWalkSpeed;
             DefaultMaxSwimSpeed = MoveComp->MaxSwimSpeed;
-            AddTickPrerequisiteComponent(MoveComp);
+            // Realistic slight positive buoyancy when submerged (~1.06) so real Archimedes lift +
+            // gravity settle the character cleanly at the waterline rather than hovering in 0G.
+            MoveComp->GetNavAgentPropertiesRef().bCanSwim = true;
+            MoveComp->Buoyancy = 1.06f;
+            MoveComp->BrakingDecelerationSwimming = 350.0f;
             bCapturedBaselineSpeeds = true;
         }
     }
@@ -62,14 +67,12 @@ void UAcousticDemoCharacterAudioBridgeComponent::SetSprintHeld(bool bSprintHeld)
     if (bSprinting)
     {
         MoveComp->MaxWalkSpeed = FMath::Max(DefaultMaxWalkSpeed * 1.4f, 660.0f);
-        MoveComp->MaxSwimSpeed = FMath::Max(DefaultMaxSwimSpeed * 1.4f, 480.0f);
-        MoveComp->MaxFlySpeed = MoveComp->MaxSwimSpeed;
+        MoveComp->MaxSwimSpeed = FMath::Max(DefaultMaxSwimSpeed * 1.45f, 440.0f);
     }
     else
     {
         MoveComp->MaxWalkSpeed = DefaultMaxWalkSpeed;
         MoveComp->MaxSwimSpeed = DefaultMaxSwimSpeed;
-        MoveComp->MaxFlySpeed = DefaultMaxSwimSpeed;
     }
 }
 
@@ -89,90 +92,35 @@ void UAcousticDemoCharacterAudioBridgeComponent::UpdateWaterSwimming(float Delta
 {
     ACharacter* TargetChar = Cast<ACharacter>(GetOwner());
     UCharacterMovementComponent* MoveComp = TargetChar ? TargetChar->GetCharacterMovement() : nullptr;
-    const UWorld* World = GetWorld();
-    if (!TargetChar || !MoveComp || !World)
+    if (!TargetChar || !MoveComp)
     {
         return;
     }
 
-    float WaterSurfaceZ = 0.0f;
-    float ImmersionDepthCm = 0.0f;
-    const bool bSubmergedCenter = UAcousticAudioSubsystem::EvaluateWaterSubmersionAtPoint(
-        *World, TargetChar->GetActorLocation(), WaterSurfaceZ, ImmersionDepthCm);
-
-    FFindFloorResult FloorResult;
+    // Rely on UE5's native APhysicsVolume(bWaterVolume) + UCharacterMovementComponent::PhysSwimming
+    // for Archimedes buoyancy, gravity, fluid drag, and entry/exit transitions.
     if (MoveComp->UpdatedComponent)
     {
-        MoveComp->FindFloor(MoveComp->UpdatedComponent->GetComponentLocation(), FloorResult, false);
+        MoveComp->UpdatedComponent->UpdatePhysicsVolume(true);
     }
-    const bool bHasWalkableFloorClose = FloorResult.IsWalkableFloor() && FloorResult.FloorDist <= 6.0f;
+
+    bInWater = MoveComp->IsSwimming() || (MoveComp->GetPhysicsVolume() && MoveComp->GetPhysicsVolume()->bWaterVolume);
+    if (!MoveComp->IsSwimming())
+    {
+        return;
+    }
 
     const APlayerController* PC = Cast<APlayerController>(TargetChar->GetController());
     const bool bSwimUpHeld = PC && PC->IsInputKeyDown(EKeys::SpaceBar);
     const bool bDiveHeld = PC && (PC->IsInputKeyDown(EKeys::C) || PC->IsInputKeyDown(EKeys::LeftControl));
 
-    if (bSubmergedCenter && ImmersionDepthCm > 45.0f)
+    if (bSwimUpHeld)
     {
-        bInWater = true;
-        MoveComp->MaxFlySpeed = bSprinting ? FMath::Max(DefaultMaxSwimSpeed * 1.4f, 480.0f) : FMath::Max(DefaultMaxSwimSpeed, 340.0f);
-        MoveComp->BrakingDecelerationFlying = 900.0f;
-
-        if (bSwimUpHeld)
-        {
-            // Holding Space underwater always lifts smoothly upward, even from pool bottom walking.
-            TargetChar->StopJumping();
-            if (MoveComp->MovementMode != MOVE_Flying)
-            {
-                MoveComp->SetMovementMode(MOVE_Flying);
-            }
-            FVector Velocity = MoveComp->Velocity;
-            Velocity.Z = FMath::FInterpTo(Velocity.Z, 240.0f, DeltaTime, 7.0f);
-            const float MaxAllowedZ = WaterSurfaceZ + 28.0f;
-            if (TargetChar->GetActorLocation().Z > MaxAllowedZ && Velocity.Z > 0.0f)
-            {
-                Velocity.Z = 0.0f;
-            }
-            MoveComp->Velocity = Velocity;
-            return;
-        }
-
-        if (bHasWalkableFloorClose && !bDiveHeld && MoveComp->Velocity.Z <= 50.0f)
-        {
-            // Touching the pool floor or exit ramp restores normal ground walking cleanly.
-            if (MoveComp->MovementMode != MOVE_Walking)
-            {
-                MoveComp->Velocity.Z = 0.0f;
-                MoveComp->SetMovementMode(MOVE_Walking);
-            }
-            return;
-        }
-
-        if (MoveComp->MovementMode != MOVE_Walking || bDiveHeld || MoveComp->IsFalling())
-        {
-            // Mid-water swimming uses MOVE_Flying (zero gravity / no PhysicsVolume water lockup).
-            if (MoveComp->MovementMode != MOVE_Flying)
-            {
-                MoveComp->SetMovementMode(MOVE_Flying);
-            }
-
-            FVector Velocity = MoveComp->Velocity;
-            const float TargetZ = bDiveHeld ? -220.0f : -36.0f;
-            Velocity.Z = FMath::FInterpTo(Velocity.Z, TargetZ, DeltaTime, bDiveHeld ? 7.0f : 3.5f);
-            const float MaxAllowedZ = WaterSurfaceZ + 28.0f;
-            if (TargetChar->GetActorLocation().Z > MaxAllowedZ && Velocity.Z > 0.0f)
-            {
-                Velocity.Z = 0.0f;
-            }
-            MoveComp->Velocity = Velocity;
-        }
+        TargetChar->AddMovementInput(FVector::UpVector, 1.0f);
     }
-    else if (bInWater)
+    else if (bDiveHeld)
     {
-        bInWater = false;
-        if (MoveComp->MovementMode == MOVE_Flying || MoveComp->MovementMode == MOVE_Swimming)
-        {
-            MoveComp->SetMovementMode(bHasWalkableFloorClose ? MOVE_Walking : MOVE_Falling);
-        }
+        TargetChar->AddMovementInput(FVector::DownVector, 1.0f);
     }
 }
 
