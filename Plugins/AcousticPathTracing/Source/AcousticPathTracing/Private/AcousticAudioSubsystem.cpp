@@ -919,7 +919,7 @@ namespace
                 Hit.Distance, HitToListenerCm, DirectDistCm,
                 DelaySeconds, SurfaceGain, SurfaceCutoffHz);
 
-            if (DelaySeconds < 0.014f || DelaySeconds > 0.500f)
+            if (DelaySeconds < 0.012f || DelaySeconds > 0.080f)
             {
                 continue;
             }
@@ -939,7 +939,7 @@ namespace
                 : FMath::Exp(-5.75e-6f * Hit.Distance);
 
             const float EffectiveGain = SurfaceGain * ReturnGain * OutboundMediumLoss;
-            if (EffectiveGain < 0.008f)
+            if (EffectiveGain < 0.015f)
             {
                 continue;
             }
@@ -955,7 +955,7 @@ namespace
             Tap.DirectionFromListener = DirFromListener;
             Tap.VirtualImageLocation = ListenerLocation + DirFromListener * FMath::Clamp(TotalPathCm * 0.45f, 150.0f, 1400.0f);
             Tap.DelaySeconds = DelaySeconds;
-            Tap.Gain = FMath::Clamp(EffectiveGain * 1.35f, 0.04f, 0.55f);
+            Tap.Gain = FMath::Clamp(EffectiveGain, 0.03f, 0.28f);
             Tap.CutoffHz = FMath::Min(SurfaceCutoffHz, ReturnCutoffHz);
             Tap.ReverbSend = FMath::Clamp((0.45f + Environment.EnclosureRatio * 0.48f) * (bIsLiquid ? 1.15f : 0.95f), 0.35f, 1.0f);
             Candidates.Add(Tap);
@@ -973,7 +973,7 @@ namespace
             {
                 const float TimeDelta = FMath::Abs(Candidate.DelaySeconds - Accepted.DelaySeconds);
                 const float CosAngle = FVector::DotProduct(Candidate.DirectionFromListener, Accepted.DirectionFromListener);
-                if (TimeDelta < 0.011f || (CosAngle > 0.78f && TimeDelta < 0.024f))
+                if (TimeDelta < 0.012f || (CosAngle > 0.78f && TimeDelta < 0.025f))
                 {
                     bDistinct = false;
                     break;
@@ -982,7 +982,7 @@ namespace
             if (bDistinct)
             {
                 ResultTaps.Add(Candidate);
-                if (ResultTaps.Num() >= 6)
+                if (ResultTaps.Num() >= 3)
                 {
                     break;
                 }
@@ -2233,15 +2233,14 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
         Comp->SetSubmixSend(ReverbSubmixAsset, Entry.CurrentReverbSend);
     }
 
-    // Schedule speed-of-sound staggered directional early reflections when the propagated sound is audible.
-    // Looping/reused sources dispatch periodically so continuous beacons and ticks still reflect off walls.
+    // Schedule short sub-Haas early reflection taps only for discrete non-looping impulse sounds (e.g. footsteps);
+    // continuous/looping sounds (like clocks) use the ray-traced reverb engine cleanly without spawning ghost repeats.
     if (!Path.bBelowAudibleThreshold && OutputVolume > KINDA_SMALL_NUMBER &&
-        World->GetAudioDeviceRaw() != nullptr && Comp->Sound)
+        World->GetAudioDeviceRaw() != nullptr && Comp->Sound && !Comp->Sound->IsLooping())
     {
         const uint32 SubsystemId = GetUniqueID();
         const uint32 CompId = Comp->GetUniqueID();
-        const bool bLoopingSound = Comp->Sound->IsLooping();
-        const double CompCooldownSec = bLoopingSound ? 0.95 : 0.18;
+        const double CompCooldownSec = 0.18;
         FAcousticSubsystemReflectionBookkeeping& Bookkeeping = GReflectionBookkeeping.FindOrAdd(SubsystemId);
         if (Bookkeeping.DispatchedSourceTimes.Num() > 128)
         {
@@ -2282,7 +2281,7 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
                         World->GetTimerManager().SetTimer(
                             Handle,
                             FTimerDelegate::CreateLambda(
-                                [WeakSub, WeakWorld, WeakSound, WeakAtten, WeakReverb, Tap, SubsystemId, ReflectionBaseGain, UnderwaterReflectionScale, bLoopingSound]()
+                                [WeakSub, WeakWorld, WeakSound, WeakAtten, WeakReverb, Tap, SubsystemId, ReflectionBaseGain, UnderwaterReflectionScale]()
                                 {
                                     if (FAcousticSubsystemReflectionBookkeeping* State = GReflectionBookkeeping.Find(SubsystemId))
                                     {
@@ -2295,7 +2294,7 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
                                     {
                                         return;
                                     }
-                                    const float EchoGain = FMath::Clamp(ReflectionBaseGain * Tap.Gain, 0.05f, 0.72f) *
+                                    const float EchoGain = FMath::Clamp(ReflectionBaseGain * Tap.Gain, 0.03f, 0.35f) *
                                         UAcousticAudioSubsystem::GetGlobalVolumeMultiplier() * UnderwaterReflectionScale;
                                     if (UAudioComponent* EchoComp = UGameplayStatics::SpawnSoundAtLocation(
                                         TargetWorld,
@@ -2319,11 +2318,6 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
                                         if (USoundSubmixBase* Submix = WeakReverb.Get())
                                         {
                                             EchoComp->SetSubmixSend(Submix, Tap.ReverbSend);
-                                        }
-                                        if (bLoopingSound)
-                                        {
-                                            // Limit looping reflection echo bursts to a short transient window so they never stack.
-                                            EchoComp->FadeOut(0.36f, 0.0f);
                                         }
                                     }
                                 }),
