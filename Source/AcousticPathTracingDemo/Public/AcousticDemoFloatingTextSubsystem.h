@@ -5,6 +5,7 @@
 #include "AcousticDemoFloatingTextSubsystem.generated.h"
 
 class AActor;
+class UMaterialInterface;
 class UTextRenderComponent;
 
 /**
@@ -65,6 +66,13 @@ public:
     int32 GetTrackedTextComponentCount() const;
 
     /**
+     * Returns the unlit outlined SDF text material applied to tracked floating text components.
+     *
+     * @return Loaded outlined text material, or nullptr if the asset is unavailable.
+     */
+    UMaterialInterface* GetOutlinedTextMaterial() const;
+
+    /**
      * Computes a world-space rotation whose +X front face aims directly at the camera along both
      * horizontal (yaw) and vertical (pitch) axes while keeping roll locked to zero.
      *
@@ -89,6 +97,13 @@ private:
 
     /** Maximum vertical tilt applied when aiming text toward an elevated or lowered camera. */
     static constexpr float DefaultMaxPitchDegrees = 85.0f;
+
+    /** Asset path of the unlit masked SDF material adding a thin black outline around floating text. */
+    static constexpr const TCHAR* OutlinedTextMaterialPath = TEXT("/Game/Materials/M_FloatingText_Outlined.M_FloatingText_Outlined");
+
+    /** Cached outlined text material applied to all tracked floating text components. */
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> OutlinedTextMaterial = nullptr;
 
     /** Weak references to all floating text components currently oriented toward the camera. */
     TArray<TWeakObjectPtr<UTextRenderComponent>> TrackedTextComponents;

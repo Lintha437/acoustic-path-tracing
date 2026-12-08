@@ -21,6 +21,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PhysicsVolume.h"
 #include "GameFramework/WorldSettings.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/BoxElem.h"
@@ -198,6 +199,24 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
                 {
                     TestEqual(TEXT("Floating text subsystem promotes static sign to Movable"),
                         SignText->Mobility.GetValue(), EComponentMobility::Movable);
+
+                    UMaterialInterface* OutlinedMat = FloatingTextSub->GetOutlinedTextMaterial();
+                    TestNotNull(TEXT("Outlined floating text material loads"), OutlinedMat);
+                    if (OutlinedMat)
+                    {
+                        TestTrue(TEXT("Floating text subsystem applies outlined material to signs"),
+                            SignText->TextMaterial == OutlinedMat);
+                        TestEqual(TEXT("Outlined text material uses Masked blend mode"),
+                            OutlinedMat->GetBlendMode(), BLEND_Masked);
+                        TestTrue(TEXT("Outlined text material is Unlit"),
+                            OutlinedMat->GetShadingModels().HasShadingModel(MSM_Unlit));
+
+                        TArray<FMaterialParameterInfo> FontParams;
+                        TArray<FGuid> FontParamIds;
+                        OutlinedMat->GetAllFontParameterInfo(FontParams, FontParamIds);
+                        TestTrue(TEXT("Outlined text material exposes Font parameter for UTextRenderComponent"),
+                            FontParams.Num() > 0);
+                    }
 
                     const FVector LowerCamera(1200.0, 200.0, 100.0);
                     FloatingTextSub->UpdateTrackedTextComponents(LowerCamera);

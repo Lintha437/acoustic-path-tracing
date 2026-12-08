@@ -6,6 +6,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInterface.h"
 
 bool UAcousticDemoFloatingTextSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -23,6 +24,7 @@ void UAcousticDemoFloatingTextSubsystem::OnWorldBeginPlay(UWorld& InWorld)
     Super::OnWorldBeginPlay(InWorld);
 
     TrackedTextComponents.Reset();
+    OutlinedTextMaterial = LoadObject<UMaterialInterface>(nullptr, OutlinedTextMaterialPath);
 
     for (TActorIterator<AActor> It(&InWorld); It; ++It)
     {
@@ -45,6 +47,7 @@ void UAcousticDemoFloatingTextSubsystem::Deinitialize()
     }
 
     TrackedTextComponents.Reset();
+    OutlinedTextMaterial = nullptr;
     Super::Deinitialize();
 }
 
@@ -99,6 +102,15 @@ void UAcousticDemoFloatingTextSubsystem::RegisterTextComponent(UTextRenderCompon
         TextComponent->SetMobility(EComponentMobility::Movable);
     }
 
+    if (!IsValid(OutlinedTextMaterial))
+    {
+        OutlinedTextMaterial = LoadObject<UMaterialInterface>(nullptr, OutlinedTextMaterialPath);
+    }
+    if (IsValid(OutlinedTextMaterial) && TextComponent->TextMaterial != OutlinedTextMaterial)
+    {
+        TextComponent->SetTextMaterial(OutlinedTextMaterial);
+    }
+
     const TWeakObjectPtr<UTextRenderComponent> WeakText(TextComponent);
     if (!TrackedTextComponents.Contains(WeakText))
     {
@@ -143,6 +155,11 @@ int32 UAcousticDemoFloatingTextSubsystem::GetTrackedTextComponentCount() const
         }
     }
     return Count;
+}
+
+UMaterialInterface* UAcousticDemoFloatingTextSubsystem::GetOutlinedTextMaterial() const
+{
+    return OutlinedTextMaterial;
 }
 
 FRotator UAcousticDemoFloatingTextSubsystem::ComputeCameraFacingRotation(
