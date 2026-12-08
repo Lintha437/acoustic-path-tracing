@@ -1,6 +1,7 @@
 #include "AcousticAudioSubsystem.h"
 #include "AcousticDemoCharacter.h"
 #include "AcousticDemoFixtures.h"
+#include "AcousticDemoFloatingTextSubsystem.h"
 #include "AcousticDemoGameMode.h"
 #include "AcousticDemoHUD.h"
 #include "AcousticDemoPlayerController.h"
@@ -11,7 +12,9 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/BrushComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/TextRenderActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -180,6 +183,41 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
                 LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Foley/SC_GaspFootstep_Walk.SC_GaspFootstep_Walk")));
             TestNotNull(TEXT("GASP run footstep cue loads"),
                 LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Foley/SC_GaspFootstep_Run.SC_GaspFootstep_Run")));
+
+            // Verify all floating UTextRenderComponent labels orient along both yaw and pitch toward the camera.
+            UAcousticDemoFloatingTextSubsystem* FloatingTextSub = TestWorld->GetSubsystem<UAcousticDemoFloatingTextSubsystem>();
+            TestNotNull(TEXT("UAcousticDemoFloatingTextSubsystem active in game world"), FloatingTextSub);
+            if (FloatingTextSub)
+            {
+                ATextRenderActor* SignActor = TestWorld->SpawnActor<ATextRenderActor>(
+                    FVector(1000.0, 0.0, 300.0), FRotator::ZeroRotator, SpawnParams);
+                TestNotNull(TEXT("Spawned ATextRenderActor for billboard test"), SignActor);
+                UTextRenderComponent* SignText = SignActor ? SignActor->GetTextRender() : nullptr;
+                TestNotNull(TEXT("ATextRenderActor owns UTextRenderComponent"), SignText);
+                if (SignText)
+                {
+                    TestEqual(TEXT("Floating text subsystem promotes static sign to Movable"),
+                        SignText->Mobility.GetValue(), EComponentMobility::Movable);
+
+                    const FVector LowerCamera(1200.0, 200.0, 100.0);
+                    FloatingTextSub->UpdateTrackedTextComponents(LowerCamera);
+                    const FRotator LowerRot = SignText->GetComponentRotation();
+                    const FVector LowerAim = (LowerCamera - SignText->GetComponentLocation()).GetSafeNormal();
+                    TestTrue(TEXT("Floating text aims directly at lower-right camera across yaw and pitch"),
+                        FVector::DotProduct(SignText->GetForwardVector(), LowerAim) > 0.999);
+                    TestTrue(TEXT("Floating text pitches downward when camera is below"), LowerRot.Pitch < -20.0);
+                    TestTrue(TEXT("Floating text keeps zero roll when tilted downward"), FMath::IsNearlyZero(LowerRot.Roll, 0.01));
+
+                    const FVector UpperCamera(800.0, -200.0, 500.0);
+                    FloatingTextSub->UpdateTrackedTextComponents(UpperCamera);
+                    const FRotator UpperRot = SignText->GetComponentRotation();
+                    const FVector UpperAim = (UpperCamera - SignText->GetComponentLocation()).GetSafeNormal();
+                    TestTrue(TEXT("Floating text aims directly at upper-left camera across yaw and pitch"),
+                        FVector::DotProduct(SignText->GetForwardVector(), UpperAim) > 0.999);
+                    TestTrue(TEXT("Floating text pitches upward when camera is above"), UpperRot.Pitch > 20.0);
+                    TestTrue(TEXT("Floating text keeps zero roll when tilted upward"), FMath::IsNearlyZero(UpperRot.Roll, 0.01));
+                }
+            }
         }
     }
 
