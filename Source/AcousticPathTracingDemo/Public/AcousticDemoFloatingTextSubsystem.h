@@ -5,6 +5,7 @@
 #include "AcousticDemoFloatingTextSubsystem.generated.h"
 
 class AActor;
+class UFont;
 class UMaterialInterface;
 class UTextRenderComponent;
 
@@ -73,6 +74,16 @@ public:
     UMaterialInterface* GetOutlinedTextMaterial() const;
 
     /**
+     * Returns a transient runtime copy of SourceFont whose glyph atlas rectangles are padded outward
+     * on all four sides (clamped safely against neighboring glyphs and texture borders) with kerning
+     * compensated so outer SDF outlines render without quad-edge clipping and without UV stretching.
+     *
+     * @param SourceFont Original offline UFont assigned to a UTextRenderComponent.
+     * @return Cached padded UFont copy, or SourceFont if padding is not applicable.
+     */
+    UFont* GetOrCreatePaddedFont(UFont* SourceFont);
+
+    /**
      * Computes a world-space rotation whose +X front face aims directly at the camera along both
      * horizontal (yaw) and vertical (pitch) axes while keeping roll locked to zero.
      *
@@ -98,11 +109,11 @@ private:
     /** Maximum vertical tilt applied when aiming text toward an elevated or lowered camera. */
     static constexpr float DefaultMaxPitchDegrees = 85.0f;
 
-    /** Minimum horizontal character spacing adjustment applied so outer glyph outlines do not clip neighbors. */
-    static constexpr float DefaultHorizSpacingAdjust = 4.0f;
+    /** Target per-side atlas padding in texels expanded 1:1 on both glyph quad and UV rectangle. */
+    static constexpr int32 DesiredGlyphAtlasPadPx = 3;
 
-    /** Minimum vertical line spacing adjustment applied so multi-line outer outlines stay separated. */
-    static constexpr float DefaultVertSpacingAdjust = 2.0f;
+    /** Net extra character advance in font texels after compensating for padded glyph quad width. */
+    static constexpr int32 DesiredVisualKerningBiasPx = 1;
 
     /** Asset path of the unlit translucent SDF material adding a thin black outer outline around floating text. */
     static constexpr const TCHAR* OutlinedTextMaterialPath = TEXT("/Game/Materials/M_FloatingText_Outlined.M_FloatingText_Outlined");
@@ -110,6 +121,10 @@ private:
     /** Cached outlined text material applied to all tracked floating text components. */
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInterface> OutlinedTextMaterial = nullptr;
+
+    /** Cache mapping original offline UFont assets to runtime padded copies with unstretched UVs. */
+    UPROPERTY(Transient)
+    TMap<TObjectPtr<UFont>, TObjectPtr<UFont>> PaddedFontCache;
 
     /** Weak references to all floating text components currently oriented toward the camera. */
     TArray<TWeakObjectPtr<UTextRenderComponent>> TrackedTextComponents;
