@@ -44,9 +44,13 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Classes")
     TSubclassOf<APawn> ThirdPersonPawnClass;
 
-    /** Footstep foley asset assigned to runtime character audio bridges. */
+    /** Walk footstep foley asset assigned to runtime character audio bridges. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
     TObjectPtr<USoundBase> FootstepSound = nullptr;
+
+    /** Run/sprint footstep foley asset assigned to runtime character audio bridges. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
+    TObjectPtr<USoundBase> RunFootstepSound = nullptr;
 
     /** Returns true while the controller is currently in First Person character mode. */
     UFUNCTION(BlueprintPure, Category = "Camera")

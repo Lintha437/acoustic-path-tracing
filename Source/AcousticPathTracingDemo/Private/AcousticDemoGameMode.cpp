@@ -132,7 +132,7 @@ void AAcousticDemoGameMode::StartPlay()
                 FMath::Max(50.0, (MaxZ - MinZ) * 0.5));
             const FVector VolumeCenter(Bounds.GetCenter().X, Bounds.GetCenter().Y, (MinZ + MaxZ) * 0.5);
 
-            if (APhysicsVolume* WaterVol = SpawnNativeWaterPhysicsVolume(*World, VolumeCenter, HalfExtent, 0.45f))
+            if (APhysicsVolume* WaterVol = SpawnNativeWaterPhysicsVolume(*World, VolumeCenter, HalfExtent, 0.85f))
             {
                 ExistingWaterVolumes.Add(WaterVol);
             }

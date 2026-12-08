@@ -108,8 +108,8 @@ void AAcousticDemoPlayerController::EnsurePawnBridgeAttached(APawn* InPawn)
     if (UCharacterMovementComponent* MoveComp = TargetCharacter->GetCharacterMovement())
     {
         MoveComp->GetNavAgentPropertiesRef().bCanSwim = true;
-        MoveComp->Buoyancy = 1.06f;
-        MoveComp->BrakingDecelerationSwimming = 350.0f;
+        MoveComp->Buoyancy = 0.95f;
+        MoveComp->BrakingDecelerationSwimming = 0.0f;
     }
 
     UAcousticDemoCharacterAudioBridgeComponent* Bridge =
@@ -123,9 +123,20 @@ void AAcousticDemoPlayerController::EnsurePawnBridgeAttached(APawn* InPawn)
             if (!FootstepSound)
             {
                 FootstepSound = LoadObject<USoundBase>(
-                    nullptr, TEXT("/Game/Audio/Test/SW_AcousticFootstep.SW_AcousticFootstep"));
+                    nullptr, TEXT("/Game/Audio/Foley/SC_GaspFootstep_Walk.SC_GaspFootstep_Walk"));
+                if (!FootstepSound)
+                {
+                    FootstepSound = LoadObject<USoundBase>(
+                        nullptr, TEXT("/Game/Audio/Test/SW_AcousticFootstep.SW_AcousticFootstep"));
+                }
+            }
+            if (!RunFootstepSound)
+            {
+                RunFootstepSound = LoadObject<USoundBase>(
+                    nullptr, TEXT("/Game/Audio/Foley/SC_GaspFootstep_Run.SC_GaspFootstep_Run"));
             }
             Bridge->FootstepSound = FootstepSound;
+            Bridge->RunFootstepSound = RunFootstepSound;
             Bridge->RegisterComponent();
         }
     }

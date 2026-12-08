@@ -34,7 +34,8 @@ AAcousticDemoCharacter::AAcousticDemoCharacter()
     MoveComp->AirControl = 0.35f;
     MoveComp->MaxWalkSpeed = 420.0f;
     MoveComp->MaxSwimSpeed = 340.0f;
-    MoveComp->Buoyancy = 0.98f;
+    MoveComp->Buoyancy = 0.95f;
+    MoveComp->BrakingDecelerationSwimming = 0.0f;
     MoveComp->MaxStepHeight = 45.0f;
     MoveComp->SetWalkableFloorAngle(50.0f);
 
@@ -104,7 +105,15 @@ void AAcousticDemoCharacter::ResolveDefaultAssets()
     }
     if (!FootstepSound)
     {
-        FootstepSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Test/SW_AcousticFootstep.SW_AcousticFootstep"));
+        FootstepSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Foley/SC_GaspFootstep_Walk.SC_GaspFootstep_Walk"));
+        if (!FootstepSound)
+        {
+            FootstepSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Test/SW_AcousticFootstep.SW_AcousticFootstep"));
+        }
+    }
+    if (!RunFootstepSound)
+    {
+        RunFootstepSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Foley/SC_GaspFootstep_Run.SC_GaspFootstep_Run"));
     }
 }
 
@@ -115,8 +124,8 @@ void AAcousticDemoCharacter::BeginPlay()
     if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
     {
         MoveComp->GetNavAgentPropertiesRef().bCanSwim = true;
-        MoveComp->Buoyancy = 1.06f;
-        MoveComp->BrakingDecelerationSwimming = 350.0f;
+        MoveComp->Buoyancy = 0.95f;
+        MoveComp->BrakingDecelerationSwimming = 0.0f;
     }
     ResolveDefaultAssets();
     ApplyCameraPerspective();
@@ -231,8 +240,9 @@ void AAcousticDemoCharacter::UpdateCadenceFootsteps(float DeltaSeconds)
     if (StepDistanceAccumCm >= FootstepStrideCm)
     {
         StepDistanceAccumCm = FMath::Fmod(StepDistanceAccumCm, FootstepStrideCm);
-        const float Gain = bSprinting ? 0.575f : 0.45f;
-        UAcousticAudioLibrary::PlaySpatialFoleyEvent(this, FootstepSound, NextFootSide, Gain, 1.0f, false);
+        USoundBase* SelectedCue = (bSprinting && RunFootstepSound) ? RunFootstepSound.Get() : FootstepSound.Get();
+        const float Gain = bSprinting ? 0.58f : 0.45f;
+        UAcousticAudioLibrary::PlaySpatialFoleyEvent(this, SelectedCue, NextFootSide, Gain, 1.0f, false);
         NextFootSide = (NextFootSide == 0) ? 1 : 0;
     }
 }

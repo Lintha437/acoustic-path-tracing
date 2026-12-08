@@ -131,13 +131,13 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Possessed pawn matches FirstPersonPawnClass"), PC->GetPawn()->IsA(DefaultGM->FirstPersonPawnClass));
             }
 
-            // Verify native UE5 Water PhysicsVolume + PhysSwimming buoyancy integration.
+            // Verify native UE5 Water PhysicsVolume + PhysSwimming idle sinking physics (no zero-G lock).
             if (APhysicsVolume* WaterVol = AAcousticDemoGameMode::SpawnNativeWaterPhysicsVolume(
-                    *TestWorld, FVector(1750.0, 16000.0, 145.0), FVector(500.0, 390.0, 145.0), 0.45f))
+                    *TestWorld, FVector(1750.0, 16000.0, 145.0), FVector(500.0, 390.0, 145.0), 0.85f))
             {
                 if (ACharacter* ActiveChar = Cast<ACharacter>(PC->GetPawn()))
                 {
-                    ActiveChar->SetActorLocation(FVector(1750.0, 16000.0, 150.0));
+                    ActiveChar->SetActorLocation(FVector(1750.0, 16000.0, 240.0));
                     if (UCharacterMovementComponent* MoveComp = ActiveChar->GetCharacterMovement())
                     {
                         MoveComp->UpdatedComponent->UpdateOverlaps();
@@ -146,12 +146,40 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
                         TestTrue(TEXT("Character detects native UE5 WaterVolume"),
                             MoveComp->GetPhysicsVolume() && MoveComp->GetPhysicsVolume()->bWaterVolume);
                         TestTrue(TEXT("WaterVolume transitions character into MOVE_Swimming"), MoveComp->IsSwimming());
-                        TestTrue(TEXT("Character buoyancy exceeds 1.0 for realistic waterline float"), MoveComp->Buoyancy > 1.0f);
-                        TestTrue(TEXT("ImmersionDepth reports full submersion deep in water volume"),
-                            MoveComp->ImmersionDepth() > 0.9f);
+                        TestTrue(TEXT("Character idle buoyancy supports slow natural sink without zero-G suspension"),
+                            MoveComp->Buoyancy >= 0.85f && MoveComp->Buoyancy < 1.0f);
+                        TestTrue(TEXT("Swimming braking deceleration disabled so FluidFriction preserves gentle sink"),
+                            FMath::IsNearlyZero(MoveComp->BrakingDecelerationSwimming));
+
+                        PC->UnPossess();
+                        MoveComp->bRunPhysicsWithNoController = true;
+                        const double StartWaterZ = ActiveChar->GetActorLocation().Z;
+                        for (int32 TickIdx = 0; TickIdx < 24; ++TickIdx)
+                        {
+                            MoveComp->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
+                        }
+                        const double EndWaterZ = ActiveChar->GetActorLocation().Z;
+                        TestTrue(TEXT("Idle swimmer slowly descends from near waterline without walking input"),
+                            EndWaterZ < StartWaterZ - 2.0);
                     }
                 }
             }
+
+            // Verify near-field footsteps excite enclosed hall reverb while remaining dry outdoors.
+            FAcousticEnvironmentState OutdoorEnv = UAcousticAudioSubsystem::EvaluateEnvironmentFromRayMetrics(0.18f, 0.0f, 3800.0f);
+            FAcousticEnvironmentState EnclosedHallEnv = UAcousticAudioSubsystem::EvaluateEnvironmentFromRayMetrics(0.92f, 1.0f, 1850.0f);
+            TArray<const AActor*> NoIgnored;
+            const FAcousticSourcePathResult OutdoorStep = UAcousticAudioSubsystem::EvaluateSourceAcousticPath(
+                *TestWorld, FVector(-5000.0, 0.0, 10.0), FVector(-5000.0, 0.0, 160.0), OutdoorEnv, NoIgnored, 0.5f, false);
+            const FAcousticSourcePathResult IndoorStep = UAcousticAudioSubsystem::EvaluateSourceAcousticPath(
+                *TestWorld, FVector(-5000.0, 0.0, 10.0), FVector(-5000.0, 0.0, 160.0), EnclosedHallEnv, NoIgnored, 0.5f, false);
+            TestTrue(TEXT("Near-field footstep keeps low reverb send outdoors"), OutdoorStep.ReverbSendLevel <= 0.30f);
+            TestTrue(TEXT("Near-field footstep strongly excites diffuse reverb in enclosed halls"),
+                IndoorStep.ReverbSendLevel >= 0.70f);
+            TestNotNull(TEXT("GASP walk footstep cue loads"),
+                LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Foley/SC_GaspFootstep_Walk.SC_GaspFootstep_Walk")));
+            TestNotNull(TEXT("GASP run footstep cue loads"),
+                LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Foley/SC_GaspFootstep_Run.SC_GaspFootstep_Run")));
         }
     }
 

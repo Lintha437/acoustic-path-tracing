@@ -22,9 +22,13 @@ public:
     /** Configures tick execution and default spatial footstep parameters. */
     UAcousticDemoCharacterAudioBridgeComponent();
 
-    /** Sound asset played at each ground footstep interval. */
+    /** Sound asset played at each ground footstep interval while walking. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Audio")
     TObjectPtr<USoundBase> FootstepSound = nullptr;
+
+    /** Sound asset played at each ground footstep interval while sprinting. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Audio")
+    TObjectPtr<USoundBase> RunFootstepSound = nullptr;
 
     /** Stride distance (cm) between alternating footstep foley triggers. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Audio", meta = (ClampMin = "50.0"))
