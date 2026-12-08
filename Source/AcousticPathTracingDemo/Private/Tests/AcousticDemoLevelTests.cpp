@@ -206,8 +206,8 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
                     {
                         TestTrue(TEXT("Floating text subsystem applies outlined material to signs"),
                             SignText->TextMaterial == OutlinedMat);
-                        TestEqual(TEXT("Outlined text material uses Masked blend mode"),
-                            OutlinedMat->GetBlendMode(), BLEND_Masked);
+                        TestEqual(TEXT("Outlined text material uses Translucent blend mode for anti-aliased thin border"),
+                            OutlinedMat->GetBlendMode(), BLEND_Translucent);
                         TestTrue(TEXT("Outlined text material is Unlit"),
                             OutlinedMat->GetShadingModels().HasShadingModel(MSM_Unlit));
 
