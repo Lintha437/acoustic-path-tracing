@@ -146,6 +146,24 @@ public:
         bool bSubmerged);
 
     /**
+     * Computes smooth non-strict angular reflection attenuation by connecting a surface hit point
+     * directly to the listener and comparing incidence angle (theta_i) against exit reflection angle
+     * (theta_r) using their normalized ratio difference, plus smooth azimuthal alignment.
+     *
+     * Peaks at 1.0 when theta_i == theta_r in the mirror plane and falls off monotonically as the
+     * angular discrepancy grows, enabling high-fidelity physical reflections with fewer probe rays.
+     *
+     * @param ToSource      Unit vector from the surface hit point toward the sound source.
+     * @param ToListener    Unit vector from the surface hit point toward the listener head.
+     * @param SurfaceNormal Outward unit surface normal at the hit point.
+     * @return Linear angular reflection strength multiplier in [0..1].
+     */
+    static float EvaluateReflectionAngularAttenuation(
+        const FVector& ToSource,
+        const FVector& ToListener,
+        const FVector& SurfaceNormal);
+
+    /**
      * Computes physical acoustic reflection attenuation, low-pass cutoff, and arrival time delta
      * for a single source-probe surface hit based on medium sound speed and Solid vs Liquid physics.
      *

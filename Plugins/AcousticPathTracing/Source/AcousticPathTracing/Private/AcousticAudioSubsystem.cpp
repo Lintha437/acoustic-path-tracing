@@ -881,11 +881,12 @@ namespace
         const float DirectDistCm = FMath::Max(30.0f, static_cast<float>((ListenerLocation - SourceOrigin).Size()));
 
         TArray<FVector> ProbeDirs;
-        ProbeDirs.Reserve(20);
+        constexpr int32 NumReflectionProbes = 12;
+        ProbeDirs.Reserve(NumReflectionProbes);
         const float GoldenAngle = PI * (3.0f - FMath::Sqrt(5.0f));
-        for (int32 Index = 0; Index < 20; ++Index)
+        for (int32 Index = 0; Index < NumReflectionProbes; ++Index)
         {
-            const float T = (static_cast<float>(Index) + 0.5f) / 20.0f;
+            const float T = (static_cast<float>(Index) + 0.5f) / static_cast<float>(NumReflectionProbes);
             const float Z = FMath::Lerp(-0.60f, 0.94f, T);
             const float RadiusXY = FMath::Sqrt(FMath::Max(0.0f, 1.0f - Z * Z));
             const float Theta = GoldenAngle * static_cast<float>(Index);
@@ -912,16 +913,12 @@ namespace
             const FVector SurfaceNormal = Hit.ImpactNormal.GetSafeNormal();
             const FVector ToSource = (SourceOrigin - Hit.ImpactPoint).GetSafeNormal();
             const FVector ToListener = (ListenerLocation - Hit.ImpactPoint).GetSafeNormal();
-            if (FVector::DotProduct(ToSource, SurfaceNormal) <= 0.15f ||
-                FVector::DotProduct(ToListener, SurfaceNormal) <= 0.15f)
-            {
-                continue;
-            }
 
-            // Enforce the specular Law of Reflection (theta_i ~= theta_r) so only physically valid image paths contribute.
-            const FVector ReflectedDir = FMath::GetReflectionVector(-ToSource, SurfaceNormal).GetSafeNormal();
-            const float SpecularCos = FVector::DotProduct(ReflectedDir, ToListener);
-            if (SpecularCos < 0.70f)
+            // Next-Event Estimation: connect the hit point directly to the listener head and attenuate
+            // smoothly by the normalized incidence-vs-reflection angle ratio (peaks when theta_i == theta_r).
+            const float AngularWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(
+                ToSource, ToListener, SurfaceNormal);
+            if (AngularWeight <= 0.05f)
             {
                 continue;
             }
@@ -957,8 +954,7 @@ namespace
                 ? FMath::Exp(-0.0018f * Hit.Distance)
                 : FMath::Exp(-5.75e-6f * Hit.Distance);
 
-            const float SpecularWeight = SpecularCos * SpecularCos;
-            const float EffectiveGain = SurfaceGain * ReturnGain * OutboundMediumLoss * SpecularWeight;
+            const float EffectiveGain = SurfaceGain * ReturnGain * OutboundMediumLoss * AngularWeight;
             if (EffectiveGain < 0.02f)
             {
                 continue;
@@ -1228,6 +1224,42 @@ bool UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(
 
     // Outdoors / open spaces do not produce audible discrete early wall reflections.
     return bSubmerged || Environment.EnclosureRatio >= 0.45f;
+}
+
+float UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(
+    const FVector& ToSource,
+    const FVector& ToListener,
+    const FVector& SurfaceNormal)
+{
+    const FVector N = SurfaceNormal.GetSafeNormal();
+    const FVector Vi = ToSource.GetSafeNormal();
+    const FVector Vr = ToListener.GetSafeNormal();
+    if (N.IsNearlyZero() || Vi.IsNearlyZero() || Vr.IsNearlyZero())
+    {
+        return 0.0f;
+    }
+
+    const float CosIncidence = FVector::DotProduct(Vi, N);
+    const float CosReflection = FVector::DotProduct(Vr, N);
+    if (CosIncidence <= 0.02f || CosReflection <= 0.02f)
+    {
+        return 0.0f;
+    }
+
+    // Compare incidence angle (theta_i) and exit reflection angle (theta_r) by their absolute ratio difference:
+    // RatioMatch == 1.0 when theta_i == theta_r, decaying smoothly toward 0 as |theta_r - theta_i| widens.
+    const float ThetaI = FMath::Acos(FMath::Clamp(CosIncidence, 0.0f, 1.0f));
+    const float ThetaR = FMath::Acos(FMath::Clamp(CosReflection, 0.0f, 1.0f));
+    constexpr float AngleEpsilonRad = 0.08f; // ~4.6 deg floor prevents division singularities near normal incidence.
+    const float MaxAngle = FMath::Max(FMath::Max(ThetaI, ThetaR), AngleEpsilonRad);
+    const float RatioMatch = FMath::Clamp(1.0f - FMath::Abs(ThetaR - ThetaI) / MaxAngle, 0.0f, 1.0f);
+
+    // Smooth azimuthal lobe weighting favors the forward specular half-plane over back-scattering without hard rejection.
+    const FVector SpecularDir = FMath::GetReflectionVector(-Vi, N).GetSafeNormal();
+    const float AzimuthAlign = 0.5f * (1.0f + FMath::Clamp(FVector::DotProduct(SpecularDir, Vr), -1.0f, 1.0f));
+    const float AzimuthWeight = FMath::Lerp(0.35f, 1.0f, AzimuthAlign);
+
+    return FMath::Clamp(RatioMatch * AzimuthWeight, 0.0f, 1.0f);
 }
 
 void UAcousticAudioSubsystem::EvaluateSurfaceReflectionResponse(

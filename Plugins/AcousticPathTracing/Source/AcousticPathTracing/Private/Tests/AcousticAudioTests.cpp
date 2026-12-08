@@ -98,6 +98,28 @@ bool FAcousticPathTracingTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Short impulse underwater is eligible for submerged reflection taps"),
         UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(ShortImpulseWave, OpenState, true));
 
+    // Verify NEE non-strict incidence-vs-reflection angular ratio attenuation peaks at theta_i == theta_r
+    // and decreases monotonically as the angular discrepancy increases.
+    const FVector WallNormal(0.0, 0.0, 1.0);
+    const FVector Incident30(FMath::Sin(FMath::DegreesToRadians(30.0)), 0.0, FMath::Cos(FMath::DegreesToRadians(30.0)));
+    const FVector ExactReflected30(-FMath::Sin(FMath::DegreesToRadians(30.0)), 0.0, FMath::Cos(FMath::DegreesToRadians(30.0)));
+    const FVector OffAngle55(-FMath::Sin(FMath::DegreesToRadians(55.0)), 0.0, FMath::Cos(FMath::DegreesToRadians(55.0)));
+    const FVector Grazing80(-FMath::Sin(FMath::DegreesToRadians(80.0)), 0.0, FMath::Cos(FMath::DegreesToRadians(80.0)));
+    const FVector BackSide(0.0, 0.0, -1.0);
+
+    const float ExactWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(Incident30, ExactReflected30, WallNormal);
+    const float OffAngleWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(Incident30, OffAngle55, WallNormal);
+    const float GrazingWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(Incident30, Grazing80, WallNormal);
+    const float BackSideWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(Incident30, BackSide, WallNormal);
+
+    TestTrue(TEXT("Exact specular angle match (theta_i == theta_r) yields maximum reflection strength (1.0)"),
+        FMath::IsNearlyEqual(ExactWeight, 1.0f, 0.001f));
+    TestTrue(TEXT("Moderate angle mismatch remains non-zero but weaker than exact reflection"),
+        OffAngleWeight > 0.25f && OffAngleWeight < ExactWeight);
+    TestTrue(TEXT("Large angle mismatch attenuates further monotonically"),
+        GrazingWeight > 0.0f && GrazingWeight < OffAngleWeight);
+    TestEqual(TEXT("Listener behind reflective surface receives zero reflection"), BackSideWeight, 0.0f);
+
     float ThinWoodGain = 0.0f, ThinWoodCutoff = 0.0f;
     float MediumConcreteGain = 0.0f, MediumConcreteCutoff = 0.0f;
     float ThickConcreteGain = 0.0f, ThickConcreteCutoff = 0.0f;
