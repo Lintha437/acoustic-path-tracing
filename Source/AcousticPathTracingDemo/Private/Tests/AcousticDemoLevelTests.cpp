@@ -21,6 +21,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PhysicsVolume.h"
 #include "GameFramework/WorldSettings.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -68,7 +69,47 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
     TestNotNull(TEXT("Spawned AAcousticDemoBlock"), Block);
     if (Block)
     {
+        UMaterialInterface* GridMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_AcousticGrid.M_AcousticGrid"));
+        Block->OverrideMaterial = GridMat;
+        Block->bUseThemeColor = true;
+        Block->ColorGroup = EAcousticDemoColorGroup::Blocks;
         Block->ApplyThemeColor(FLinearColor(0.2f, 0.4f, 0.8f, 1.0f));
+        UStaticMeshComponent* BlockMeshComp = Block->FindComponentByClass<UStaticMeshComponent>();
+        UMaterialInstanceDynamic* BlockMID = BlockMeshComp ? Cast<UMaterialInstanceDynamic>(BlockMeshComp->GetMaterial(0)) : nullptr;
+        TestNotNull(TEXT("Themed block with OverrideMaterial creates dynamic material on theme switch"), BlockMID);
+        if (BlockMID)
+        {
+            FLinearColor AppliedColor = FLinearColor::Black;
+            TestTrue(TEXT("Dynamic material exposes BaseColor"), BlockMID->GetVectorParameterValue(TEXT("BaseColor"), AppliedColor));
+            TestTrue(TEXT("Applied theme color updates BaseColor"), AppliedColor.Equals(FLinearColor(0.2f, 0.4f, 0.8f, 1.0f), 0.01f));
+        }
+
+        AAcousticDemoButton* ThemeBtn0 = TestWorld->SpawnActor<AAcousticDemoButton>(FVector(-400.0, 0.0, 0.0), FRotator::ZeroRotator, SpawnParams);
+        AAcousticDemoButton* ThemeBtn1 = TestWorld->SpawnActor<AAcousticDemoButton>(FVector(-400.0, 200.0, 0.0), FRotator::ZeroRotator, SpawnParams);
+        const FTransform ThemeMgrTransform(FRotator::ZeroRotator, FVector(-400.0, 400.0, 0.0));
+        AAcousticDemoThemeManager* ThemeMgr = TestWorld->SpawnActorDeferred<AAcousticDemoThemeManager>(
+            AAcousticDemoThemeManager::StaticClass(), ThemeMgrTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+        if (ThemeBtn0 && ThemeBtn1 && ThemeMgr)
+        {
+            ThemeMgr->ThemeButtons = { ThemeBtn0, ThemeBtn1 };
+            ThemeMgr->FinishSpawning(ThemeMgrTransform);
+            ThemeBtn1->PressButton();
+            TestEqual(TEXT("Pressing Light theme button updates StyleIndex to 1"), ThemeMgr->StyleIndex, 1);
+            if (BlockMID)
+            {
+                FLinearColor LightColor = FLinearColor::Black;
+                BlockMID->GetVectorParameterValue(TEXT("BaseColor"), LightColor);
+                TestTrue(TEXT("Light theme button brightens themed block BaseColor"), LightColor.R > 0.70f);
+            }
+            ThemeBtn0->PressButton();
+            TestEqual(TEXT("Pressing Dark theme button updates StyleIndex to 0"), ThemeMgr->StyleIndex, 0);
+            if (BlockMID)
+            {
+                FLinearColor DarkColor = FLinearColor::White;
+                BlockMID->GetVectorParameterValue(TEXT("BaseColor"), DarkColor);
+                TestTrue(TEXT("Dark theme button darkens themed block BaseColor"), DarkColor.R < 0.25f);
+            }
+        }
     }
 
     AAcousticDemoButton* Button = TestWorld->SpawnActor<AAcousticDemoButton>(FVector(200.0, 0.0, 0.0), FRotator::ZeroRotator, SpawnParams);
@@ -216,6 +257,11 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
                         OutlinedMat->GetAllFontParameterInfo(FontParams, FontParamIds);
                         TestTrue(TEXT("Outlined text material exposes Font parameter for UTextRenderComponent"),
                             FontParams.Num() > 0);
+
+                        float DefaultBrightness = 0.0f;
+                        TestTrue(TEXT("Outlined text material exposes TextBrightness scalar parameter"),
+                            OutlinedMat->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(TEXT("TextBrightness")), DefaultBrightness));
+                        TestTrue(TEXT("TextBrightness defaults to 1.0"), FMath::IsNearlyEqual(DefaultBrightness, 1.0f, 0.01f));
                     }
 
                     const FVector LowerCamera(1200.0, 200.0, 100.0);
