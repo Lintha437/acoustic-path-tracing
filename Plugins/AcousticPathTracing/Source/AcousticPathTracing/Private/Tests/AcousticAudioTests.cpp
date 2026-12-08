@@ -74,6 +74,52 @@ bool FAcousticPathTracingTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Submerged liquid acoustic propagation travels faster with heavy HF damping"),
         SubmergedDelaySec < LiquidDelaySec * 0.5f && SubmergedCutoffHz < 400.0f);
 
+    // Verify discrete early-reflection eligibility prevents bogus staggered echoes on outdoors, looping, and sustained sounds.
+    USoundWave* ShortImpulseWave = NewObject<USoundWave>();
+    ShortImpulseWave->Duration = 0.25f;
+    ShortImpulseWave->bLooping = false;
+
+    USoundWave* SustainedWave = NewObject<USoundWave>();
+    SustainedWave->Duration = 1.25f;
+    SustainedWave->bLooping = false;
+
+    USoundWave* LoopingWave = NewObject<USoundWave>();
+    LoopingWave->Duration = 0.30f;
+    LoopingWave->bLooping = true;
+
+    TestFalse(TEXT("Open outdoor space does not spawn discrete early reflection echo voices"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(ShortImpulseWave, OpenState, false));
+    TestTrue(TEXT("Short percussive impulse inside enclosed hall is eligible for sub-Haas early reflection taps"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(ShortImpulseWave, LargeHallState, false));
+    TestFalse(TEXT("Sustained non-looping sound (> 0.65s) does not spawn duplicate early reflection voices"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(SustainedWave, LargeHallState, false));
+    TestFalse(TEXT("Looping sound never spawns duplicate early reflection voices"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(LoopingWave, LargeHallState, false));
+    TestTrue(TEXT("Short impulse underwater is eligible for submerged reflection taps"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(ShortImpulseWave, OpenState, true));
+
+    // Verify NEE non-strict incidence-vs-reflection angular ratio attenuation peaks at theta_i == theta_r
+    // and decreases monotonically as the angular discrepancy increases.
+    const FVector WallNormal(0.0, 0.0, 1.0);
+    const FVector Incident30(FMath::Sin(FMath::DegreesToRadians(30.0)), 0.0, FMath::Cos(FMath::DegreesToRadians(30.0)));
+    const FVector ExactReflected30(-FMath::Sin(FMath::DegreesToRadians(30.0)), 0.0, FMath::Cos(FMath::DegreesToRadians(30.0)));
+    const FVector OffAngle55(-FMath::Sin(FMath::DegreesToRadians(55.0)), 0.0, FMath::Cos(FMath::DegreesToRadians(55.0)));
+    const FVector Grazing80(-FMath::Sin(FMath::DegreesToRadians(80.0)), 0.0, FMath::Cos(FMath::DegreesToRadians(80.0)));
+    const FVector BackSide(0.0, 0.0, -1.0);
+
+    const float ExactWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(Incident30, ExactReflected30, WallNormal);
+    const float OffAngleWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(Incident30, OffAngle55, WallNormal);
+    const float GrazingWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(Incident30, Grazing80, WallNormal);
+    const float BackSideWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(Incident30, BackSide, WallNormal);
+
+    TestTrue(TEXT("Exact specular angle match (theta_i == theta_r) yields maximum reflection strength (1.0)"),
+        FMath::IsNearlyEqual(ExactWeight, 1.0f, 0.001f));
+    TestTrue(TEXT("Moderate angle mismatch remains non-zero but weaker than exact reflection"),
+        OffAngleWeight > 0.25f && OffAngleWeight < ExactWeight);
+    TestTrue(TEXT("Large angle mismatch attenuates further monotonically"),
+        GrazingWeight > 0.0f && GrazingWeight < OffAngleWeight);
+    TestEqual(TEXT("Listener behind reflective surface receives zero reflection"), BackSideWeight, 0.0f);
+
     float ThinWoodGain = 0.0f, ThinWoodCutoff = 0.0f;
     float MediumConcreteGain = 0.0f, MediumConcreteCutoff = 0.0f;
     float ThickConcreteGain = 0.0f, ThickConcreteCutoff = 0.0f;
@@ -159,6 +205,17 @@ bool FAcousticPathTracingTest::RunTest(const FString& Parameters)
                 SharedAttenuation->Attenuation.bAttenuate != 0 &&
                 SharedAttenuation->Attenuation.bEnableOcclusion == 0 &&
                 SharedAttenuation->Attenuation.bSpatialize != 0);
+        }
+
+        USoundAttenuation* ReflAttenuation = AcousticSubsystem->GetReflectionAttenuation();
+        TestNotNull(TEXT("Subsystem provides dedicated ReflectionAttenuation"), ReflAttenuation);
+        if (ReflAttenuation)
+        {
+            TestTrue(TEXT("Reflection attenuation keeps HRTF and reverb send while disabling double 1/r attenuation"),
+                ReflAttenuation->Attenuation.bAttenuate == 0 &&
+                ReflAttenuation->Attenuation.bAttenuateWithLPF == 0 &&
+                ReflAttenuation->Attenuation.bSpatialize != 0 &&
+                ReflAttenuation->Attenuation.bEnableReverbSend != 0);
         }
 
         TestEqual(TEXT("Default receiver/global volume multiplier is 1.0"),

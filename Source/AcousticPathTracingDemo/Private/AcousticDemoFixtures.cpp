@@ -83,14 +83,14 @@ void AAcousticDemoBlock::OnConstruction(const FTransform& Transform)
 
 void AAcousticDemoBlock::ApplyThemeColor(const FLinearColor& Color)
 {
-    if (!IsValid(BlockMesh) || IsValid(OverrideMaterial))
+    if (!IsValid(BlockMesh) || !bUseThemeColor)
     {
         return;
     }
 
     if (!IsValid(DynamicMaterial))
     {
-        UMaterialInterface* BaseMat = BlockMesh->GetMaterial(0);
+        UMaterialInterface* BaseMat = IsValid(OverrideMaterial) ? OverrideMaterial.Get() : BlockMesh->GetMaterial(0);
         if (!BaseMat)
         {
             BaseMat = FindBaseGridMaterial();

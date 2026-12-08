@@ -132,6 +132,38 @@ public:
     static FVector ResolvePawnHeadLocation(const AActor& ListenerPawn);
 
     /**
+     * Determines whether a sound playback onset is physically eligible for discrete sub-Haas
+     * specular early-reflection taps (short non-looping impulses inside enclosed or submerged spaces).
+     *
+     * @param Sound       Sound asset being played on the tracked audio component.
+     * @param Environment Current ray-traced listener acoustic environment state.
+     * @param bSubmerged  True when the listener or source is submerged in water.
+     * @return True only for short non-looping impulses (duration <= 0.65 s) in enclosed or submerged spaces.
+     */
+    static bool ShouldSpawnEarlyReflectionTaps(
+        const USoundBase* Sound,
+        const FAcousticEnvironmentState& Environment,
+        bool bSubmerged);
+
+    /**
+     * Computes smooth non-strict angular reflection attenuation by connecting a surface hit point
+     * directly to the listener and comparing incidence angle (theta_i) against exit reflection angle
+     * (theta_r) using their normalized ratio difference, plus smooth azimuthal alignment.
+     *
+     * Peaks at 1.0 when theta_i == theta_r in the mirror plane and falls off monotonically as the
+     * angular discrepancy grows, enabling high-fidelity physical reflections with fewer probe rays.
+     *
+     * @param ToSource      Unit vector from the surface hit point toward the sound source.
+     * @param ToListener    Unit vector from the surface hit point toward the listener head.
+     * @param SurfaceNormal Outward unit surface normal at the hit point.
+     * @return Linear angular reflection strength multiplier in [0..1].
+     */
+    static float EvaluateReflectionAngularAttenuation(
+        const FVector& ToSource,
+        const FVector& ToListener,
+        const FVector& SurfaceNormal);
+
+    /**
      * Computes physical acoustic reflection attenuation, low-pass cutoff, and arrival time delta
      * for a single source-probe surface hit based on medium sound speed and Solid vs Liquid physics.
      *
@@ -196,6 +228,10 @@ public:
     UFUNCTION(BlueprintPure, Category = "Acoustic Audio")
     USoundAttenuation* GetAcousticAttenuation() const;
 
+    /** @return Dedicated non-distance-attenuated HRTF USoundAttenuation used by physical reflection taps. */
+    UFUNCTION(BlueprintPure, Category = "Acoustic Audio")
+    USoundAttenuation* GetReflectionAttenuation() const { return ReflectionAttenuation.Get(); }
+
     /** @return Optional configured reverb submix asset when assigned in project settings. */
     UFUNCTION(BlueprintPure, Category = "Acoustic Audio")
     USoundSubmixBase* GetReverbSubmix() const { return ReverbSubmixAsset; }
@@ -234,6 +270,9 @@ private:
         float CurrentGain = 1.0f;
         float CurrentCutoffHz = 20000.0f;
         float CurrentReverbSend = 0.14f;
+        float LastAppliedReverbSend = -1.0f;
+        bool bAppliedReverbOverride = false;
+        bool bEarlyReflectionsDispatched = false;
         double LastTraceTime = -10.0;
     };
 
@@ -256,6 +295,7 @@ private:
     void UpdateTrackedAudioComponent(FTrackedAudioEntry& Entry, const FVector& CameraLocation,
         const FVector& EffectiveEarLocation, const AActor* ListenerPawn, bool bHeadSubmerged,
         double WorldTime, float DeltaTime, bool bForceImmediate);
+    void ApplyComponentReverbRouting(UAudioComponent& AudioComponent, float ReverbSendLevel, FTrackedAudioEntry* Entry) const;
     static bool ShouldManageAudioComponent(const UAudioComponent& AudioComponent, const UWorld& World, bool bRequirePlaying);
 
     UPROPERTY(Transient)
@@ -265,13 +305,19 @@ private:
     TObjectPtr<USoundAttenuation> FallbackAttenuation;
 
     UPROPERTY(Transient)
+    TObjectPtr<USoundAttenuation> ReflectionAttenuation;
+
+    UPROPERTY(Transient)
     TObjectPtr<USoundSubmixBase> ReverbSubmixAsset;
 
     UPROPERTY(Transient)
     TObjectPtr<USubmixEffectReverbPreset> ReverbPresetAsset;
 
     UPROPERTY(Transient)
-    TObjectPtr<UReverbEffect> DynamicReverbEffect;
+    TObjectPtr<UReverbEffect> DynamicReverbEffectA;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UReverbEffect> DynamicReverbEffectB;
 
     TArray<FVector> ProbeDirections;
     TArray<FRaySample> ProbeSamples;
@@ -279,12 +325,15 @@ private:
 
     FAcousticEnvironmentState TargetEnvironment;
     FAcousticEnvironmentState CurrentEnvironment;
+    FAcousticEnvironmentState LastAppliedReverbEnvironment;
     TArray<FTrackedAudioEntry> TrackedAudio;
     TMap<FObjectKey, FTrackedComponentVolume> KnownComponentVolumes;
     mutable TWeakObjectPtr<APlayerController> ActiveListenerPC;
     double LastDiscoveryTime = -10.0;
+    int32 ActiveReverbSlot = 0;
     bool bAssetsInitialized = false;
     bool bReverbActivated = false;
+    bool bHasAppliedReverbState = false;
     bool bHasSavedReverbSettings = false;
     TArray<uint8> SavedReverbSettingsSnapshot;
 };
