@@ -50,9 +50,13 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
     TObjectPtr<UInputAction> InteractAction = nullptr;
 
-    /** Optional spatial footstep sound played along walking/wading cadence. */
+    /** Optional spatial walk footstep sound played along walking/wading cadence. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
     TObjectPtr<USoundBase> FootstepSound = nullptr;
+
+    /** Optional spatial sprint footstep sound played while sprinting on land. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
+    TObjectPtr<USoundBase> RunFootstepSound = nullptr;
 
     /** Stride length (cm) between alternating footstep audio events. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Audio", meta = (ClampMin = "50.0"))

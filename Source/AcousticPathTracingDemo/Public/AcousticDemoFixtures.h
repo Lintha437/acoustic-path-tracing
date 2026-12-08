@@ -276,9 +276,9 @@ public:
     /** Initializes default Dark, Light, and Colorful theme presets. */
     AAcousticDemoThemeManager();
 
-    /** Currently active theme index (0 = Dark, 1 = Light, 2 = Colorful). */
+    /** Currently active theme index (0 = Dark, 1 = Light, 2 = Colorful). Defaults to Light. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Theme")
-    int32 StyleIndex = 2;
+    int32 StyleIndex = 1;
 
     /** Optional buttons mapped to themes 0, 1, and 2. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Theme")

@@ -71,7 +71,7 @@ namespace
 
     struct FAcousticSubsystemReflectionBookkeeping
     {
-        TSet<uint32> DispatchedSourceIds;
+        TMap<uint32, double> DispatchedSourceTimes;
         TArray<FTimerHandle> ActiveReflectionTimers;
         double LastReflectionDispatchTime = -10.0;
         int32 ActiveScheduledCount = 0;
@@ -872,7 +872,7 @@ namespace
             : 12.0f;
         const FVector SourceOrigin = SourceLocation + FVector(0.0, 0.0, SafeOriginLiftCm);
         const bool bSubmerged = bListenerSubmerged || IsPointInWaterVolume(World, ListenerLocation) || bSourceInWater;
-        if (Environment.EnclosureRatio < 0.20f && !bSubmerged)
+        if (Environment.EnclosureRatio < 0.45f && !bSubmerged)
         {
             return ResultTaps;
         }
@@ -881,12 +881,13 @@ namespace
         const float DirectDistCm = FMath::Max(30.0f, static_cast<float>((ListenerLocation - SourceOrigin).Size()));
 
         TArray<FVector> ProbeDirs;
-        ProbeDirs.Reserve(14);
+        constexpr int32 NumReflectionProbes = 12;
+        ProbeDirs.Reserve(NumReflectionProbes);
         const float GoldenAngle = PI * (3.0f - FMath::Sqrt(5.0f));
-        for (int32 Index = 0; Index < 14; ++Index)
+        for (int32 Index = 0; Index < NumReflectionProbes; ++Index)
         {
-            const float T = (static_cast<float>(Index) + 0.5f) / 14.0f;
-            const float Z = FMath::Lerp(-0.55f, 0.92f, T);
+            const float T = (static_cast<float>(Index) + 0.5f) / static_cast<float>(NumReflectionProbes);
+            const float Z = FMath::Lerp(-0.60f, 0.94f, T);
             const float RadiusXY = FMath::Sqrt(FMath::Max(0.0f, 1.0f - Z * Z));
             const float Theta = GoldenAngle * static_cast<float>(Index);
             ProbeDirs.Add(FVector(RadiusXY * FMath::Cos(Theta), RadiusXY * FMath::Sin(Theta), Z).GetSafeNormal());
@@ -909,7 +910,20 @@ namespace
                 continue;
             }
 
-            const FVector ReflectionStart = Hit.ImpactPoint + Hit.ImpactNormal * 6.0;
+            const FVector SurfaceNormal = Hit.ImpactNormal.GetSafeNormal();
+            const FVector ToSource = (SourceOrigin - Hit.ImpactPoint).GetSafeNormal();
+            const FVector ToListener = (ListenerLocation - Hit.ImpactPoint).GetSafeNormal();
+
+            // Next-Event Estimation: connect the hit point directly to the listener head and attenuate
+            // smoothly by the normalized incidence-vs-reflection angle ratio (peaks when theta_i == theta_r).
+            const float AngularWeight = UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(
+                ToSource, ToListener, SurfaceNormal);
+            if (AngularWeight <= 0.05f)
+            {
+                continue;
+            }
+
+            const FVector ReflectionStart = Hit.ImpactPoint + SurfaceNormal * 6.0;
             const float HitToListenerCm = static_cast<float>((ListenerLocation - ReflectionStart).Size());
             float DelaySeconds = 0.0f;
             float SurfaceGain = 0.0f;
@@ -919,7 +933,9 @@ namespace
                 Hit.Distance, HitToListenerCm, DirectDistCm,
                 DelaySeconds, SurfaceGain, SurfaceCutoffHz);
 
-            if (DelaySeconds < 0.016f || DelaySeconds > 0.300f)
+            // Keep discrete early reflection taps strictly within the Haas precedence fusion window (10..45 ms)
+            // so reflections fuse into spatial room impression instead of separating into staggered slapback echoes.
+            if (DelaySeconds < 0.010f || DelaySeconds > 0.045f)
             {
                 continue;
             }
@@ -938,8 +954,8 @@ namespace
                 ? FMath::Exp(-0.0018f * Hit.Distance)
                 : FMath::Exp(-5.75e-6f * Hit.Distance);
 
-            const float EffectiveGain = SurfaceGain * ReturnGain * OutboundMediumLoss;
-            if (EffectiveGain < 0.025f)
+            const float EffectiveGain = SurfaceGain * ReturnGain * OutboundMediumLoss * AngularWeight;
+            if (EffectiveGain < 0.02f)
             {
                 continue;
             }
@@ -950,14 +966,15 @@ namespace
                 continue;
             }
 
+            // Place the virtual image source at the true acoustic path length to preserve inverse-distance energy conservation.
             const float TotalPathCm = Hit.Distance + HitToListenerCm;
             FEarlyReflectionTap Tap;
             Tap.DirectionFromListener = DirFromListener;
-            Tap.VirtualImageLocation = ListenerLocation + DirFromListener * FMath::Clamp(TotalPathCm * 0.45f, 150.0f, 1400.0f);
+            Tap.VirtualImageLocation = ListenerLocation + DirFromListener * FMath::Clamp(TotalPathCm, 150.0f, 3500.0f);
             Tap.DelaySeconds = DelaySeconds;
-            Tap.Gain = FMath::Clamp(EffectiveGain, 0.03f, 0.42f);
+            Tap.Gain = FMath::Clamp(EffectiveGain, 0.02f, 0.18f);
             Tap.CutoffHz = FMath::Min(SurfaceCutoffHz, ReturnCutoffHz);
-            Tap.ReverbSend = FMath::Clamp((0.40f + Environment.EnclosureRatio * 0.45f) * (bIsLiquid ? 1.15f : 0.92f), 0.35f, 0.98f);
+            Tap.ReverbSend = FMath::Clamp((0.40f + Environment.EnclosureRatio * 0.45f) * (bIsLiquid ? 1.10f : 0.90f), 0.30f, 0.90f);
             Candidates.Add(Tap);
         }
 
@@ -973,7 +990,7 @@ namespace
             {
                 const float TimeDelta = FMath::Abs(Candidate.DelaySeconds - Accepted.DelaySeconds);
                 const float CosAngle = FVector::DotProduct(Candidate.DirectionFromListener, Accepted.DirectionFromListener);
-                if (TimeDelta < 0.012f || (CosAngle > 0.766f && TimeDelta < 0.028f))
+                if (TimeDelta < 0.012f || (CosAngle > 0.78f && TimeDelta < 0.025f))
                 {
                     bDistinct = false;
                     break;
@@ -982,7 +999,7 @@ namespace
             if (bDistinct)
             {
                 ResultTaps.Add(Candidate);
-                if (ResultTaps.Num() >= 4)
+                if (ResultTaps.Num() >= 2)
                 {
                     break;
                 }
@@ -1136,8 +1153,8 @@ void UAcousticAudioSubsystem::ConfigureAcousticAttenuationSettings(
     InOutSettings.ReverbSendMethod = EReverbSendMethod::Linear;
     InOutSettings.ReverbDistanceMin = 150.0f;
     InOutSettings.ReverbDistanceMax = 4500.0f;
-    InOutSettings.ReverbWetLevelMin = 0.14f;
-    InOutSettings.ReverbWetLevelMax = 0.88f;
+    InOutSettings.ReverbWetLevelMin = 0.28f;
+    InOutSettings.ReverbWetLevelMax = 0.95f;
 
     if (ReverbSubmix)
     {
@@ -1148,8 +1165,8 @@ void UAcousticAudioSubsystem::ConfigureAcousticAttenuationSettings(
         FAttenuationSubmixSendSettings::StaticStruct()->InitializeStruct(Send, 1);
         Send->SoundSubmix = ReverbSubmix;
         Send->SendLevelControlMethod = ESendLevelControlMethod::Linear;
-        Send->MinSendLevel = 0.14f;
-        Send->MaxSendLevel = 0.88f;
+        Send->MinSendLevel = 0.28f;
+        Send->MaxSendLevel = 0.95f;
         Send->MinSendDistance = 150.0f;
         Send->MaxSendDistance = 4500.0f;
     }
@@ -1185,6 +1202,64 @@ FAcousticEnvironmentState UAcousticAudioSubsystem::EvaluateEnvironmentFromRayMet
     State.Density = FMath::Clamp(0.36f + EffectiveEnclosure * 0.50f, 0.35f, 0.88f);
     State.GainHF = FMath::Clamp(FMath::Lerp(0.76f, 0.32f, EffectiveEnclosure * SizeNormalized), 0.24f, 0.85f);
     return State;
+}
+
+bool UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(
+    const USoundBase* Sound,
+    const FAcousticEnvironmentState& Environment,
+    bool bSubmerged)
+{
+    if (!IsValid(Sound) || Sound->IsLooping())
+    {
+        return false;
+    }
+
+    // Only brief percussive/impulsive sounds (e.g. footsteps, impacts) may spawn discrete sub-Haas
+    // early-reflection voices; sustained or continuous sounds rely purely on the ray-traced reverb engine.
+    const float DurationSec = Sound->GetDuration();
+    if (DurationSec <= 0.0f || DurationSec > 0.65f)
+    {
+        return false;
+    }
+
+    // Outdoors / open spaces do not produce audible discrete early wall reflections.
+    return bSubmerged || Environment.EnclosureRatio >= 0.45f;
+}
+
+float UAcousticAudioSubsystem::EvaluateReflectionAngularAttenuation(
+    const FVector& ToSource,
+    const FVector& ToListener,
+    const FVector& SurfaceNormal)
+{
+    const FVector N = SurfaceNormal.GetSafeNormal();
+    const FVector Vi = ToSource.GetSafeNormal();
+    const FVector Vr = ToListener.GetSafeNormal();
+    if (N.IsNearlyZero() || Vi.IsNearlyZero() || Vr.IsNearlyZero())
+    {
+        return 0.0f;
+    }
+
+    const float CosIncidence = FVector::DotProduct(Vi, N);
+    const float CosReflection = FVector::DotProduct(Vr, N);
+    if (CosIncidence <= 0.02f || CosReflection <= 0.02f)
+    {
+        return 0.0f;
+    }
+
+    // Compare incidence angle (theta_i) and exit reflection angle (theta_r) by their absolute ratio difference:
+    // RatioMatch == 1.0 when theta_i == theta_r, decaying smoothly toward 0 as |theta_r - theta_i| widens.
+    const float ThetaI = FMath::Acos(FMath::Clamp(CosIncidence, 0.0f, 1.0f));
+    const float ThetaR = FMath::Acos(FMath::Clamp(CosReflection, 0.0f, 1.0f));
+    constexpr float AngleEpsilonRad = 0.08f; // ~4.6 deg floor prevents division singularities near normal incidence.
+    const float MaxAngle = FMath::Max(FMath::Max(ThetaI, ThetaR), AngleEpsilonRad);
+    const float RatioMatch = FMath::Clamp(1.0f - FMath::Abs(ThetaR - ThetaI) / MaxAngle, 0.0f, 1.0f);
+
+    // Smooth azimuthal lobe weighting favors the forward specular half-plane over back-scattering without hard rejection.
+    const FVector SpecularDir = FMath::GetReflectionVector(-Vi, N).GetSafeNormal();
+    const float AzimuthAlign = 0.5f * (1.0f + FMath::Clamp(FVector::DotProduct(SpecularDir, Vr), -1.0f, 1.0f));
+    const float AzimuthWeight = FMath::Lerp(0.35f, 1.0f, AzimuthAlign);
+
+    return FMath::Clamp(RatioMatch * AzimuthWeight, 0.0f, 1.0f);
 }
 
 void UAcousticAudioSubsystem::EvaluateSurfaceReflectionResponse(
@@ -1406,7 +1481,12 @@ FAcousticSourcePathResult UAcousticAudioSubsystem::EvaluateSourceAcousticPath(
         Result.TransmissionGain = 1.0f;
         Result.LowPassCutoffHz = 20000.0f;
         Result.EffectivePropagatedAmplitude = FMath::Max(0.0f, SourceBaseVolume);
-        Result.ReverbSendLevel = FMath::Clamp(0.12f + Environment.EnclosureRatio * 0.25f, 0.08f, 0.65f);
+        const float EffectiveEnclosure = FMath::Clamp(
+            Environment.EnclosureRatio * 0.65f + Environment.CeilingEnclosureRatio * 0.35f, 0.0f, 1.0f);
+        const float SizeFactor = FMath::GetMappedRangeValueClamped(
+            FVector2D(220.0f, 3400.0f), FVector2D(0.0f, 1.0f), Environment.MeanFreePathCm);
+        const float DiffuseRoomSend = EffectiveEnclosure * (0.58f + 0.32f * SizeFactor);
+        Result.ReverbSendLevel = FMath::Clamp(FMath::Max(0.08f, DiffuseRoomSend) + EffectiveEnclosure * 0.22f, 0.08f, 1.0f);
         return Result;
     }
 
@@ -1555,13 +1635,22 @@ FAcousticSourcePathResult UAcousticAudioSubsystem::EvaluateSourceAcousticPath(
         Result.TransmissionGain *= Taper;
     }
 
+    const float EffectiveEnclosure = FMath::Clamp(
+        Environment.EnclosureRatio * 0.65f + Environment.CeilingEnclosureRatio * 0.35f, 0.0f, 1.0f);
+    const float SizeFactor = FMath::GetMappedRangeValueClamped(
+        FVector2D(220.0f, 3400.0f), FVector2D(0.0f, 1.0f), Environment.MeanFreePathCm);
+    // In reverberant enclosed rooms, even close near-field sources (e.g. footsteps at 150 cm)
+    // excite the room's diffuse boundary field in proportion to enclosure and hall size.
+    const float DiffuseRoomSend = EffectiveEnclosure * (0.58f + 0.32f * SizeFactor);
     const float DistanceReverb = FMath::GetMappedRangeValueClamped(
         FVector2D(150.0f, 4500.0f),
-        FVector2D(0.14f, 0.72f),
+        FVector2D(0.08f, 0.70f),
         Result.DistanceCm);
-    const float OcclusionReverbBoost = (bDirectBlocked || bMediumAltered) ? 0.28f : 0.0f;
-    const float EnclosureBoost = Environment.EnclosureRatio * 0.38f + Environment.CeilingEnclosureRatio * 0.22f;
-    Result.ReverbSendLevel = FMath::Clamp(DistanceReverb + OcclusionReverbBoost + EnclosureBoost, 0.10f, 1.0f);
+    const float OcclusionReverbBoost = (bDirectBlocked || bMediumAltered) ? 0.25f : 0.0f;
+    Result.ReverbSendLevel = FMath::Clamp(
+        FMath::Max(DistanceReverb, DiffuseRoomSend) + EffectiveEnclosure * 0.25f + OcclusionReverbBoost,
+        0.08f,
+        1.0f);
 
     return Result;
 }
@@ -1609,14 +1698,39 @@ void UAcousticAudioSubsystem::EnsureAcousticAssetsLoaded()
         ConfigureAcousticAttenuationSettings(FallbackAttenuation->Attenuation, ReverbSubmixAsset);
     }
 
-    if (!DynamicReverbEffect)
+    if (!ReflectionAttenuation)
     {
-        DynamicReverbEffect = NewObject<UReverbEffect>(this, TEXT("AcousticDynamicReverb"));
-        DynamicReverbEffect->bBypassEarlyReflections = false;
-        DynamicReverbEffect->bBypassLateReflections = false;
-        DynamicReverbEffect->AirAbsorptionGainHF = 0.992f;
-        DynamicReverbEffect->DecayHFRatio = 0.78f;
-        DynamicReverbEffect->Gain = 0.42f;
+        ReflectionAttenuation = NewObject<USoundAttenuation>(this, TEXT("AcousticReflectionAttenuation"));
+        ConfigureAcousticAttenuationSettings(ReflectionAttenuation->Attenuation, ReverbSubmixAsset);
+        // Reflected virtual-image voices already embed exact 1/r total-path spreading and material/air LPF.
+        ReflectionAttenuation->Attenuation.bAttenuate = false;
+        ReflectionAttenuation->Attenuation.bAttenuateWithLPF = false;
+        ReflectionAttenuation->Attenuation.ReverbWetLevelMin = 0.45f;
+        ReflectionAttenuation->Attenuation.ReverbWetLevelMax = 0.95f;
+    }
+
+    auto ConfigureReverbObj = [](UReverbEffect* EffectObj)
+    {
+        if (!EffectObj)
+        {
+            return;
+        }
+        EffectObj->bBypassEarlyReflections = false;
+        EffectObj->bBypassLateReflections = false;
+        EffectObj->AirAbsorptionGainHF = 0.992f;
+        EffectObj->DecayHFRatio = 0.78f;
+        EffectObj->Gain = 0.55f;
+    };
+
+    if (!DynamicReverbEffectA)
+    {
+        DynamicReverbEffectA = NewObject<UReverbEffect>(this, TEXT("AcousticDynamicReverbA"));
+        ConfigureReverbObj(DynamicReverbEffectA);
+    }
+    if (!DynamicReverbEffectB)
+    {
+        DynamicReverbEffectB = NewObject<UReverbEffect>(this, TEXT("AcousticDynamicReverbB"));
+        ConfigureReverbObj(DynamicReverbEffectB);
     }
 }
 
@@ -1671,6 +1785,7 @@ void UAcousticAudioSubsystem::RegisterSpatialAudioComponent(UAudioComponent* Aud
             {
                 Existing.BaseVolume = BaseVolumeOverride;
             }
+            Existing.bEarlyReflectionsDispatched = false;
             if (!AudioComponent->AttenuationSettings && !AudioComponent->bOverrideAttenuation)
             {
                 AudioComponent->SetAttenuationSettings(GetAcousticAttenuation());
@@ -1992,6 +2107,13 @@ void UAcousticAudioSubsystem::SampleListenerEnvironment(
 
 void UAcousticAudioSubsystem::ApplyEnvironmentToAudioSystem(float DeltaTime)
 {
+    const float EffectiveEnclosure = FMath::Clamp(
+        CurrentEnvironment.EnclosureRatio * 0.65f + CurrentEnvironment.CeilingEnclosureRatio * 0.35f, 0.0f, 1.0f);
+    const float SizeNormalized = FMath::GetMappedRangeValueClamped(
+        FVector2D(220.0f, 3400.0f), FVector2D(0.0f, 1.0f), CurrentEnvironment.MeanFreePathCm);
+    const float DynamicMasterGain = FMath::Clamp(
+        0.42f + EffectiveEnclosure * (0.28f + 0.30f * SizeNormalized), 0.42f, 0.98f);
+
     if (ReverbPresetAsset)
     {
         FSubmixEffectReverbSettings SubmixSettings = ReverbPresetAsset->Settings;
@@ -2008,33 +2130,54 @@ void UAcousticAudioSubsystem::ApplyEnvironmentToAudioSystem(float DeltaTime)
         SubmixSettings.Diffusion = CurrentEnvironment.Diffusion;
         SubmixSettings.Density = CurrentEnvironment.Density;
         SubmixSettings.GainHF = CurrentEnvironment.GainHF;
-        SubmixSettings.Gain = 0.45f;
+        SubmixSettings.Gain = DynamicMasterGain;
         ReverbPresetAsset->Settings = SubmixSettings;
         ReverbPresetAsset->SetSettings(SubmixSettings);
     }
 
-    if (DynamicReverbEffect)
+    const bool bMeaningfulChange = !bHasAppliedReverbState ||
+        FMath::Abs(CurrentEnvironment.DecayTimeSeconds - LastAppliedReverbEnvironment.DecayTimeSeconds) > 0.03f ||
+        FMath::Abs(CurrentEnvironment.WetLevel - LastAppliedReverbEnvironment.WetLevel) > 0.015f ||
+        FMath::Abs(CurrentEnvironment.ReflectionsGain - LastAppliedReverbEnvironment.ReflectionsGain) > 0.02f ||
+        FMath::Abs(CurrentEnvironment.ReflectionsDelay - LastAppliedReverbEnvironment.ReflectionsDelay) > 0.002f ||
+        FMath::Abs(CurrentEnvironment.LateDelay - LastAppliedReverbEnvironment.LateDelay) > 0.002f ||
+        FMath::Abs(CurrentEnvironment.GainHF - LastAppliedReverbEnvironment.GainHF) > 0.02f ||
+        FMath::Abs(CurrentEnvironment.Diffusion - LastAppliedReverbEnvironment.Diffusion) > 0.02f;
+
+    if (!bMeaningfulChange)
     {
-        DynamicReverbEffect->DecayTime = CurrentEnvironment.DecayTimeSeconds;
-        DynamicReverbEffect->ReflectionsGain = CurrentEnvironment.ReflectionsGain;
-        DynamicReverbEffect->ReflectionsDelay = CurrentEnvironment.ReflectionsDelay;
-        DynamicReverbEffect->LateGain = CurrentEnvironment.LateGain;
-        DynamicReverbEffect->LateDelay = CurrentEnvironment.LateDelay;
-        DynamicReverbEffect->Diffusion = CurrentEnvironment.Diffusion;
-        DynamicReverbEffect->Density = CurrentEnvironment.Density;
-        DynamicReverbEffect->GainHF = CurrentEnvironment.GainHF;
+        return;
+    }
+
+    UReverbEffect* TargetReverb = (ActiveReverbSlot == 0) ? DynamicReverbEffectA.Get() : DynamicReverbEffectB.Get();
+    if (TargetReverb)
+    {
+        // Alternate between two UReverbEffect instances so FAudioEffectsManager::SetReverbSettings sees a
+        // pointer transition and pushes ray-traced DecayTime, Delays, Gain, and GainHF to the DSP thread.
+        ActiveReverbSlot = 1 - ActiveReverbSlot;
+        TargetReverb->DecayTime = CurrentEnvironment.DecayTimeSeconds;
+        TargetReverb->ReflectionsGain = CurrentEnvironment.ReflectionsGain;
+        TargetReverb->ReflectionsDelay = CurrentEnvironment.ReflectionsDelay;
+        TargetReverb->LateGain = CurrentEnvironment.LateGain;
+        TargetReverb->LateDelay = CurrentEnvironment.LateDelay;
+        TargetReverb->Diffusion = CurrentEnvironment.Diffusion;
+        TargetReverb->Density = CurrentEnvironment.Density;
+        TargetReverb->GainHF = CurrentEnvironment.GainHF;
+        TargetReverb->Gain = DynamicMasterGain;
 
         if (const UWorld* World = GetWorld())
         {
             if (FAudioDeviceHandle AudioDevice = World->GetAudioDevice())
             {
                 AudioDevice->ActivateReverbEffect(
-                    DynamicReverbEffect,
+                    TargetReverb,
                     AcousticReverbTag,
                     10.0f,
-                    FMath::Clamp(CurrentEnvironment.WetLevel * 1.4f, 0.1f, 0.85f),
-                    0.25f);
+                    FMath::Clamp(CurrentEnvironment.WetLevel * 1.65f, 0.10f, 0.98f),
+                    0.12f);
                 bReverbActivated = true;
+                LastAppliedReverbEnvironment = CurrentEnvironment;
+                bHasAppliedReverbState = true;
             }
         }
     }
@@ -2102,6 +2245,45 @@ bool UAcousticAudioSubsystem::ShouldManageAudioComponent(
         }
     }
     return true;
+}
+
+void UAcousticAudioSubsystem::ApplyComponentReverbRouting(
+    UAudioComponent& AudioComponent,
+    float ReverbSendLevel,
+    FTrackedAudioEntry* Entry) const
+{
+    const float ClampedReverbSend = FMath::Clamp(ReverbSendLevel, 0.0f, 1.0f);
+    AudioComponent.bReverb = true;
+
+    if (ReverbSubmixAsset)
+    {
+        AudioComponent.SetSubmixSend(ReverbSubmixAsset, ClampedReverbSend);
+        return;
+    }
+
+    if (Entry && Entry->bAppliedReverbOverride && FMath::Abs(ClampedReverbSend - Entry->LastAppliedReverbSend) <= 0.02f)
+    {
+        return;
+    }
+
+    const USoundAttenuation* BaseAttenAsset = AudioComponent.AttenuationSettings
+        ? AudioComponent.AttenuationSettings.Get()
+        : GetAcousticAttenuation();
+    FSoundAttenuationSettings Overrides = BaseAttenAsset
+        ? BaseAttenAsset->Attenuation
+        : AudioComponent.AttenuationOverrides;
+    Overrides.bEnableReverbSend = true;
+    Overrides.ReverbSendMethod = EReverbSendMethod::Manual;
+    Overrides.ManualReverbSendLevel = ClampedReverbSend;
+
+    AudioComponent.SetOverrideAttenuation(true);
+    AudioComponent.SetAttenuationOverrides(Overrides);
+
+    if (Entry)
+    {
+        Entry->LastAppliedReverbSend = ClampedReverbSend;
+        Entry->bAppliedReverbOverride = true;
+    }
 }
 
 void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
@@ -2175,25 +2357,29 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
     Comp->SetLowPassFilterEnabled(true);
     Comp->SetLowPassFilterFrequency(Entry.CurrentCutoffHz);
 
-    if (ReverbSubmixAsset)
-    {
-        Comp->SetSubmixSend(ReverbSubmixAsset, Entry.CurrentReverbSend);
-    }
+    ApplyComponentReverbRouting(*Comp, Entry.CurrentReverbSend, &Entry);
 
-    // Schedule speed-of-sound staggered directional early reflections only when the propagated sound exceeds audibility threshold.
-    if (!Path.bBelowAudibleThreshold && OutputVolume > KINDA_SMALL_NUMBER &&
-        World->GetAudioDeviceRaw() != nullptr && Comp->Sound && !Comp->Sound->IsLooping())
+    // Schedule sub-Haas early reflection taps at most ONCE at playback onset (bForceImmediate) and ONLY for
+    // brief non-looping impulse sounds inside enclosed/submerged spaces. Periodic Tick retraces never re-spawn
+    // reflection voices mid-playback; sustained and looping sounds rely cleanly on the ray-traced reverb engine.
+    if (bForceImmediate && !Entry.bEarlyReflectionsDispatched &&
+        !Path.bBelowAudibleThreshold && OutputVolume > KINDA_SMALL_NUMBER &&
+        World->GetAudioDeviceRaw() != nullptr &&
+        ShouldSpawnEarlyReflectionTaps(Comp->Sound, CurrentEnvironment, bHeadSubmerged))
     {
+        Entry.bEarlyReflectionsDispatched = true;
         const uint32 SubsystemId = GetUniqueID();
         const uint32 CompId = Comp->GetUniqueID();
+        const double CompCooldownSec = 0.20;
         FAcousticSubsystemReflectionBookkeeping& Bookkeeping = GReflectionBookkeeping.FindOrAdd(SubsystemId);
-        if (Bookkeeping.DispatchedSourceIds.Num() > 128)
+        if (Bookkeeping.DispatchedSourceTimes.Num() > 128)
         {
-            Bookkeeping.DispatchedSourceIds.Empty();
+            Bookkeeping.DispatchedSourceTimes.Empty();
         }
-        if (!Bookkeeping.DispatchedSourceIds.Contains(CompId))
+        const double* LastCompDispatch = Bookkeeping.DispatchedSourceTimes.Find(CompId);
+        if (!LastCompDispatch || (WorldTime - *LastCompDispatch) >= CompCooldownSec)
         {
-            Bookkeeping.DispatchedSourceIds.Add(CompId);
+            Bookkeeping.DispatchedSourceTimes.Add(CompId, WorldTime);
             if ((WorldTime - Bookkeeping.LastReflectionDispatchTime) >= ReflectionDispatchCooldownSec &&
                 Bookkeeping.ActiveScheduledCount < MaxScheduledReflections)
             {
@@ -2208,7 +2394,8 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
                     TWeakObjectPtr<UAcousticAudioSubsystem> WeakSub(this);
                     TWeakObjectPtr<UWorld> WeakWorld(World);
                     TWeakObjectPtr<USoundBase> WeakSound(Comp->Sound);
-                    TWeakObjectPtr<USoundAttenuation> WeakAtten(GetAcousticAttenuation());
+                    TWeakObjectPtr<USoundAttenuation> WeakAtten(
+                        ReflectionAttenuation ? ReflectionAttenuation.Get() : GetAcousticAttenuation());
                     TWeakObjectPtr<USoundSubmixBase> WeakReverb(ReverbSubmixAsset);
                     const float ReflectionBaseGain = Entry.BaseVolume;
                     const float UnderwaterReflectionScale = Path.UnderwaterGainMultiplier;
@@ -2237,31 +2424,30 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
                                     {
                                         return;
                                     }
-                                    const float EchoGain = FMath::Clamp(ReflectionBaseGain * Tap.Gain, 0.04f, 0.55f) *
+                                    const float EchoGain = FMath::Clamp(ReflectionBaseGain * Tap.Gain, 0.0f, 0.18f) *
                                         UAcousticAudioSubsystem::GetGlobalVolumeMultiplier() * UnderwaterReflectionScale;
-                                    if (UAudioComponent* EchoComp = UGameplayStatics::SpawnSoundAtLocation(
-                                        TargetWorld,
-                                        SoundObj,
-                                        Tap.VirtualImageLocation,
-                                        FRotator::ZeroRotator,
-                                        EchoGain,
-                                        1.0f,
-                                        0.0f,
-                                        WeakAtten.Get(),
-                                        nullptr,
-                                        true))
+                                    if (EchoGain <= 0.005f)
                                     {
+                                        return;
+                                    }
+                                    FAudioDevice::FCreateComponentParams CreateParams(TargetWorld);
+                                    CreateParams.SetLocation(Tap.VirtualImageLocation);
+                                    CreateParams.AttenuationSettings = WeakAtten.Get();
+                                    if (UAudioComponent* EchoComp = FAudioDevice::CreateComponent(SoundObj, CreateParams))
+                                    {
+                                        EchoComp->SetWorldLocationAndRotation(Tap.VirtualImageLocation, FRotator::ZeroRotator);
                                         EchoComp->ComponentTags.Add(AcousticReflectionVoiceTag);
                                         EchoComp->bIsUISound = false;
                                         EchoComp->bAllowSpatialization = true;
+                                        EchoComp->bAutoDestroy = true;
+                                        EchoComp->SetVolumeMultiplier(EchoGain);
+                                        EchoComp->SetPitchMultiplier(1.0f);
                                         EchoComp->bEnableLowPassFilter = true;
                                         EchoComp->LowPassFilterFrequency = Tap.CutoffHz;
                                         EchoComp->SetLowPassFilterEnabled(true);
                                         EchoComp->SetLowPassFilterFrequency(Tap.CutoffHz);
-                                        if (USoundSubmixBase* Submix = WeakReverb.Get())
-                                        {
-                                            EchoComp->SetSubmixSend(Submix, Tap.ReverbSend);
-                                        }
+                                        Sub->ApplyComponentReverbRouting(*EchoComp, Tap.ReverbSend, nullptr);
+                                        EchoComp->Play(0.0f);
                                     }
                                 }),
                             Tap.DelaySeconds,
