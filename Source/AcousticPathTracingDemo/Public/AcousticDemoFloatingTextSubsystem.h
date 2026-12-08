@@ -98,7 +98,13 @@ private:
     /** Maximum vertical tilt applied when aiming text toward an elevated or lowered camera. */
     static constexpr float DefaultMaxPitchDegrees = 85.0f;
 
-    /** Asset path of the unlit masked SDF material adding a thin black outline around floating text. */
+    /** Minimum horizontal character spacing adjustment applied so outer glyph outlines do not clip neighbors. */
+    static constexpr float DefaultHorizSpacingAdjust = 4.0f;
+
+    /** Minimum vertical line spacing adjustment applied so multi-line outer outlines stay separated. */
+    static constexpr float DefaultVertSpacingAdjust = 2.0f;
+
+    /** Asset path of the unlit translucent SDF material adding a thin black outer outline around floating text. */
     static constexpr const TCHAR* OutlinedTextMaterialPath = TEXT("/Game/Materials/M_FloatingText_Outlined.M_FloatingText_Outlined");
 
     /** Cached outlined text material applied to all tracked floating text components. */

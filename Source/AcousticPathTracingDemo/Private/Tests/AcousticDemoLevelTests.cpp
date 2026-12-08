@@ -91,16 +91,9 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
             AAcousticDemoThemeManager::StaticClass(), ThemeMgrTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
         if (ThemeBtn0 && ThemeBtn1 && ThemeMgr)
         {
+            TestEqual(TEXT("Theme manager defaults to Light (white) theme"), ThemeMgr->StyleIndex, 1);
             ThemeMgr->ThemeButtons = { ThemeBtn0, ThemeBtn1 };
             ThemeMgr->FinishSpawning(ThemeMgrTransform);
-            ThemeBtn1->PressButton();
-            TestEqual(TEXT("Pressing Light theme button updates StyleIndex to 1"), ThemeMgr->StyleIndex, 1);
-            if (BlockMID)
-            {
-                FLinearColor LightColor = FLinearColor::Black;
-                BlockMID->GetVectorParameterValue(TEXT("BaseColor"), LightColor);
-                TestTrue(TEXT("Light theme button brightens themed block BaseColor"), LightColor.R > 0.70f);
-            }
             ThemeBtn0->PressButton();
             TestEqual(TEXT("Pressing Dark theme button updates StyleIndex to 0"), ThemeMgr->StyleIndex, 0);
             if (BlockMID)
@@ -108,6 +101,14 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
                 FLinearColor DarkColor = FLinearColor::White;
                 BlockMID->GetVectorParameterValue(TEXT("BaseColor"), DarkColor);
                 TestTrue(TEXT("Dark theme button darkens themed block BaseColor"), DarkColor.R < 0.25f);
+            }
+            ThemeBtn1->PressButton();
+            TestEqual(TEXT("Pressing Light theme button updates StyleIndex to 1"), ThemeMgr->StyleIndex, 1);
+            if (BlockMID)
+            {
+                FLinearColor LightColor = FLinearColor::Black;
+                BlockMID->GetVectorParameterValue(TEXT("BaseColor"), LightColor);
+                TestTrue(TEXT("Light theme button brightens themed block BaseColor"), LightColor.R > 0.70f);
             }
         }
     }
@@ -240,6 +241,8 @@ bool FAcousticDemoStandaloneLevelTest::RunTest(const FString& Parameters)
                 {
                     TestEqual(TEXT("Floating text subsystem promotes static sign to Movable"),
                         SignText->Mobility.GetValue(), EComponentMobility::Movable);
+                    TestTrue(TEXT("Floating text subsystem widens horizontal character spacing for outer outline"),
+                        SignText->HorizSpacingAdjust >= 4.0f);
 
                     UMaterialInterface* OutlinedMat = FloatingTextSub->GetOutlinedTextMaterial();
                     TestNotNull(TEXT("Outlined floating text material loads"), OutlinedMat);

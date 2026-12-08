@@ -111,6 +111,15 @@ void UAcousticDemoFloatingTextSubsystem::RegisterTextComponent(UTextRenderCompon
         TextComponent->SetTextMaterial(OutlinedTextMaterial);
     }
 
+    if (TextComponent->HorizSpacingAdjust < DefaultHorizSpacingAdjust)
+    {
+        TextComponent->SetHorizSpacingAdjust(DefaultHorizSpacingAdjust);
+    }
+    if (TextComponent->VertSpacingAdjust < DefaultVertSpacingAdjust)
+    {
+        TextComponent->SetVertSpacingAdjust(DefaultVertSpacingAdjust);
+    }
+
     const TWeakObjectPtr<UTextRenderComponent> WeakText(TextComponent);
     if (!TrackedTextComponents.Contains(WeakText))
     {
