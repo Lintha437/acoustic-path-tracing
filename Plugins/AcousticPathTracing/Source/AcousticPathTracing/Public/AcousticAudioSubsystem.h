@@ -238,6 +238,8 @@ private:
         float CurrentGain = 1.0f;
         float CurrentCutoffHz = 20000.0f;
         float CurrentReverbSend = 0.14f;
+        float LastAppliedReverbSend = -1.0f;
+        bool bAppliedReverbOverride = false;
         double LastTraceTime = -10.0;
     };
 
@@ -260,6 +262,7 @@ private:
     void UpdateTrackedAudioComponent(FTrackedAudioEntry& Entry, const FVector& CameraLocation,
         const FVector& EffectiveEarLocation, const AActor* ListenerPawn, bool bHeadSubmerged,
         double WorldTime, float DeltaTime, bool bForceImmediate);
+    void ApplyComponentReverbRouting(UAudioComponent& AudioComponent, float ReverbSendLevel, FTrackedAudioEntry* Entry) const;
     static bool ShouldManageAudioComponent(const UAudioComponent& AudioComponent, const UWorld& World, bool bRequirePlaying);
 
     UPROPERTY(Transient)
