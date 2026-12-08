@@ -872,7 +872,7 @@ namespace
             : 12.0f;
         const FVector SourceOrigin = SourceLocation + FVector(0.0, 0.0, SafeOriginLiftCm);
         const bool bSubmerged = bListenerSubmerged || IsPointInWaterVolume(World, ListenerLocation) || bSourceInWater;
-        if (Environment.EnclosureRatio < 0.20f && !bSubmerged)
+        if (Environment.EnclosureRatio < 0.45f && !bSubmerged)
         {
             return ResultTaps;
         }
@@ -909,7 +909,24 @@ namespace
                 continue;
             }
 
-            const FVector ReflectionStart = Hit.ImpactPoint + Hit.ImpactNormal * 6.0;
+            const FVector SurfaceNormal = Hit.ImpactNormal.GetSafeNormal();
+            const FVector ToSource = (SourceOrigin - Hit.ImpactPoint).GetSafeNormal();
+            const FVector ToListener = (ListenerLocation - Hit.ImpactPoint).GetSafeNormal();
+            if (FVector::DotProduct(ToSource, SurfaceNormal) <= 0.15f ||
+                FVector::DotProduct(ToListener, SurfaceNormal) <= 0.15f)
+            {
+                continue;
+            }
+
+            // Enforce the specular Law of Reflection (theta_i ~= theta_r) so only physically valid image paths contribute.
+            const FVector ReflectedDir = FMath::GetReflectionVector(-ToSource, SurfaceNormal).GetSafeNormal();
+            const float SpecularCos = FVector::DotProduct(ReflectedDir, ToListener);
+            if (SpecularCos < 0.70f)
+            {
+                continue;
+            }
+
+            const FVector ReflectionStart = Hit.ImpactPoint + SurfaceNormal * 6.0;
             const float HitToListenerCm = static_cast<float>((ListenerLocation - ReflectionStart).Size());
             float DelaySeconds = 0.0f;
             float SurfaceGain = 0.0f;
@@ -919,7 +936,9 @@ namespace
                 Hit.Distance, HitToListenerCm, DirectDistCm,
                 DelaySeconds, SurfaceGain, SurfaceCutoffHz);
 
-            if (DelaySeconds < 0.012f || DelaySeconds > 0.135f)
+            // Keep discrete early reflection taps strictly within the Haas precedence fusion window (10..45 ms)
+            // so reflections fuse into spatial room impression instead of separating into staggered slapback echoes.
+            if (DelaySeconds < 0.010f || DelaySeconds > 0.045f)
             {
                 continue;
             }
@@ -938,8 +957,9 @@ namespace
                 ? FMath::Exp(-0.0018f * Hit.Distance)
                 : FMath::Exp(-5.75e-6f * Hit.Distance);
 
-            const float EffectiveGain = SurfaceGain * ReturnGain * OutboundMediumLoss;
-            if (EffectiveGain < 0.015f)
+            const float SpecularWeight = SpecularCos * SpecularCos;
+            const float EffectiveGain = SurfaceGain * ReturnGain * OutboundMediumLoss * SpecularWeight;
+            if (EffectiveGain < 0.02f)
             {
                 continue;
             }
@@ -950,14 +970,15 @@ namespace
                 continue;
             }
 
+            // Place the virtual image source at the true acoustic path length to preserve inverse-distance energy conservation.
             const float TotalPathCm = Hit.Distance + HitToListenerCm;
             FEarlyReflectionTap Tap;
             Tap.DirectionFromListener = DirFromListener;
-            Tap.VirtualImageLocation = ListenerLocation + DirFromListener * FMath::Clamp(TotalPathCm * 0.45f, 150.0f, 1400.0f);
+            Tap.VirtualImageLocation = ListenerLocation + DirFromListener * FMath::Clamp(TotalPathCm, 150.0f, 3500.0f);
             Tap.DelaySeconds = DelaySeconds;
-            Tap.Gain = FMath::Clamp(EffectiveGain, 0.03f, 0.34f);
+            Tap.Gain = FMath::Clamp(EffectiveGain, 0.02f, 0.18f);
             Tap.CutoffHz = FMath::Min(SurfaceCutoffHz, ReturnCutoffHz);
-            Tap.ReverbSend = FMath::Clamp((0.45f + Environment.EnclosureRatio * 0.48f) * (bIsLiquid ? 1.15f : 0.95f), 0.35f, 1.0f);
+            Tap.ReverbSend = FMath::Clamp((0.40f + Environment.EnclosureRatio * 0.45f) * (bIsLiquid ? 1.10f : 0.90f), 0.30f, 0.90f);
             Candidates.Add(Tap);
         }
 
@@ -982,7 +1003,7 @@ namespace
             if (bDistinct)
             {
                 ResultTaps.Add(Candidate);
-                if (ResultTaps.Num() >= 3)
+                if (ResultTaps.Num() >= 2)
                 {
                     break;
                 }
@@ -1185,6 +1206,28 @@ FAcousticEnvironmentState UAcousticAudioSubsystem::EvaluateEnvironmentFromRayMet
     State.Density = FMath::Clamp(0.36f + EffectiveEnclosure * 0.50f, 0.35f, 0.88f);
     State.GainHF = FMath::Clamp(FMath::Lerp(0.76f, 0.32f, EffectiveEnclosure * SizeNormalized), 0.24f, 0.85f);
     return State;
+}
+
+bool UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(
+    const USoundBase* Sound,
+    const FAcousticEnvironmentState& Environment,
+    bool bSubmerged)
+{
+    if (!IsValid(Sound) || Sound->IsLooping())
+    {
+        return false;
+    }
+
+    // Only brief percussive/impulsive sounds (e.g. footsteps, impacts) may spawn discrete sub-Haas
+    // early-reflection voices; sustained or continuous sounds rely purely on the ray-traced reverb engine.
+    const float DurationSec = Sound->GetDuration();
+    if (DurationSec <= 0.0f || DurationSec > 0.65f)
+    {
+        return false;
+    }
+
+    // Outdoors / open spaces do not produce audible discrete early wall reflections.
+    return bSubmerged || Environment.EnclosureRatio >= 0.45f;
 }
 
 void UAcousticAudioSubsystem::EvaluateSurfaceReflectionResponse(
@@ -1710,6 +1753,7 @@ void UAcousticAudioSubsystem::RegisterSpatialAudioComponent(UAudioComponent* Aud
             {
                 Existing.BaseVolume = BaseVolumeOverride;
             }
+            Existing.bEarlyReflectionsDispatched = false;
             if (!AudioComponent->AttenuationSettings && !AudioComponent->bOverrideAttenuation)
             {
                 AudioComponent->SetAttenuationSettings(GetAcousticAttenuation());
@@ -2283,14 +2327,18 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
 
     ApplyComponentReverbRouting(*Comp, Entry.CurrentReverbSend, &Entry);
 
-    // Schedule short sub-Haas early reflection taps only for discrete non-looping impulse sounds (e.g. footsteps);
-    // continuous/looping sounds (like clocks) use the ray-traced reverb engine cleanly without spawning ghost repeats.
-    if (!Path.bBelowAudibleThreshold && OutputVolume > KINDA_SMALL_NUMBER &&
-        World->GetAudioDeviceRaw() != nullptr && Comp->Sound && !Comp->Sound->IsLooping())
+    // Schedule sub-Haas early reflection taps at most ONCE at playback onset (bForceImmediate) and ONLY for
+    // brief non-looping impulse sounds inside enclosed/submerged spaces. Periodic Tick retraces never re-spawn
+    // reflection voices mid-playback; sustained and looping sounds rely cleanly on the ray-traced reverb engine.
+    if (bForceImmediate && !Entry.bEarlyReflectionsDispatched &&
+        !Path.bBelowAudibleThreshold && OutputVolume > KINDA_SMALL_NUMBER &&
+        World->GetAudioDeviceRaw() != nullptr &&
+        ShouldSpawnEarlyReflectionTaps(Comp->Sound, CurrentEnvironment, bHeadSubmerged))
     {
+        Entry.bEarlyReflectionsDispatched = true;
         const uint32 SubsystemId = GetUniqueID();
         const uint32 CompId = Comp->GetUniqueID();
-        const double CompCooldownSec = 0.18;
+        const double CompCooldownSec = 0.20;
         FAcousticSubsystemReflectionBookkeeping& Bookkeeping = GReflectionBookkeeping.FindOrAdd(SubsystemId);
         if (Bookkeeping.DispatchedSourceTimes.Num() > 128)
         {
@@ -2344,8 +2392,12 @@ void UAcousticAudioSubsystem::UpdateTrackedAudioComponent(
                                     {
                                         return;
                                     }
-                                    const float EchoGain = FMath::Clamp(ReflectionBaseGain * Tap.Gain, 0.03f, 0.42f) *
+                                    const float EchoGain = FMath::Clamp(ReflectionBaseGain * Tap.Gain, 0.0f, 0.18f) *
                                         UAcousticAudioSubsystem::GetGlobalVolumeMultiplier() * UnderwaterReflectionScale;
+                                    if (EchoGain <= 0.005f)
+                                    {
+                                        return;
+                                    }
                                     FAudioDevice::FCreateComponentParams CreateParams(TargetWorld);
                                     CreateParams.SetLocation(Tap.VirtualImageLocation);
                                     CreateParams.AttenuationSettings = WeakAtten.Get();

@@ -74,6 +74,30 @@ bool FAcousticPathTracingTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Submerged liquid acoustic propagation travels faster with heavy HF damping"),
         SubmergedDelaySec < LiquidDelaySec * 0.5f && SubmergedCutoffHz < 400.0f);
 
+    // Verify discrete early-reflection eligibility prevents bogus staggered echoes on outdoors, looping, and sustained sounds.
+    USoundWave* ShortImpulseWave = NewObject<USoundWave>();
+    ShortImpulseWave->Duration = 0.25f;
+    ShortImpulseWave->bLooping = false;
+
+    USoundWave* SustainedWave = NewObject<USoundWave>();
+    SustainedWave->Duration = 1.25f;
+    SustainedWave->bLooping = false;
+
+    USoundWave* LoopingWave = NewObject<USoundWave>();
+    LoopingWave->Duration = 0.30f;
+    LoopingWave->bLooping = true;
+
+    TestFalse(TEXT("Open outdoor space does not spawn discrete early reflection echo voices"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(ShortImpulseWave, OpenState, false));
+    TestTrue(TEXT("Short percussive impulse inside enclosed hall is eligible for sub-Haas early reflection taps"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(ShortImpulseWave, LargeHallState, false));
+    TestFalse(TEXT("Sustained non-looping sound (> 0.65s) does not spawn duplicate early reflection voices"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(SustainedWave, LargeHallState, false));
+    TestFalse(TEXT("Looping sound never spawns duplicate early reflection voices"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(LoopingWave, LargeHallState, false));
+    TestTrue(TEXT("Short impulse underwater is eligible for submerged reflection taps"),
+        UAcousticAudioSubsystem::ShouldSpawnEarlyReflectionTaps(ShortImpulseWave, OpenState, true));
+
     float ThinWoodGain = 0.0f, ThinWoodCutoff = 0.0f;
     float MediumConcreteGain = 0.0f, MediumConcreteCutoff = 0.0f;
     float ThickConcreteGain = 0.0f, ThickConcreteCutoff = 0.0f;

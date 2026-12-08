@@ -132,6 +132,20 @@ public:
     static FVector ResolvePawnHeadLocation(const AActor& ListenerPawn);
 
     /**
+     * Determines whether a sound playback onset is physically eligible for discrete sub-Haas
+     * specular early-reflection taps (short non-looping impulses inside enclosed or submerged spaces).
+     *
+     * @param Sound       Sound asset being played on the tracked audio component.
+     * @param Environment Current ray-traced listener acoustic environment state.
+     * @param bSubmerged  True when the listener or source is submerged in water.
+     * @return True only for short non-looping impulses (duration <= 0.65 s) in enclosed or submerged spaces.
+     */
+    static bool ShouldSpawnEarlyReflectionTaps(
+        const USoundBase* Sound,
+        const FAcousticEnvironmentState& Environment,
+        bool bSubmerged);
+
+    /**
      * Computes physical acoustic reflection attenuation, low-pass cutoff, and arrival time delta
      * for a single source-probe surface hit based on medium sound speed and Solid vs Liquid physics.
      *
@@ -240,6 +254,7 @@ private:
         float CurrentReverbSend = 0.14f;
         float LastAppliedReverbSend = -1.0f;
         bool bAppliedReverbOverride = false;
+        bool bEarlyReflectionsDispatched = false;
         double LastTraceTime = -10.0;
     };
 
